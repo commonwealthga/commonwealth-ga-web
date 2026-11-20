@@ -45,6 +45,9 @@
 				{ label: 'Chat', state: 'done' },
 				{ label: 'Mercenary, ultra-max and double-agent modes', state: 'done' },
 				{ label: 'Raids', state: 'done' },
+				// Last of the finished work: it is the newest of them, so it sits
+				// where the completed block stops rather than leading it.
+				{ label: 'Multiple regions', state: 'done' },
 				{ label: 'All devices working properly', state: 'progress' },
 				{ label: 'All skills working properly', state: 'progress' },
 				{ label: 'Open world and quests', state: 'progress' },
@@ -52,8 +55,7 @@
 				{ label: 'Vendors', state: 'todo' },
 				{ label: 'Crafting', state: 'todo' },
 				{ label: 'AvA gamemode', state: 'todo' },
-				{ label: 'Optional leveling', state: 'todo' },
-				{ label: 'Multiple regions', state: 'todo' }
+				{ label: 'Optional leveling', state: 'todo' }
 			]
 		}
 	];
