@@ -40,7 +40,7 @@ impl Harness {
                  id INTEGER PRIMARY KEY, instance_id INTEGER NOT NULL, map_name TEXT NOT NULL,
                  game_mode TEXT NOT NULL, started_at INTEGER NOT NULL, sealed_at INTEGER,
                  outcome TEXT, winning_task_force INTEGER, is_home_map INTEGER NOT NULL DEFAULT 0,
-                 queue_id INTEGER)",
+                 queue_id INTEGER, node_id INTEGER NOT NULL DEFAULT 0)",
             "CREATE TABLE ga_match_player_stats (
                  instance_id INTEGER NOT NULL, user_id INTEGER NOT NULL, character_id INTEGER NOT NULL,
                  task_force INTEGER, rep_points REAL, kills INTEGER, assists INTEGER,
@@ -59,6 +59,17 @@ impl Harness {
             "CREATE TABLE ga_wl_mmr_history (user_id INTEGER, class_name TEXT, instance_id INTEGER,
                                               played_at INTEGER, mmr_before REAL, mmr_after REAL)",
             "CREATE TABLE cs_settings (key TEXT PRIMARY KEY, value TEXT)",
+            "CREATE TABLE ga_sites (id INTEGER PRIMARY KEY, name_msg_id INTEGER NOT NULL DEFAULT 0,
+                                    label TEXT NOT NULL DEFAULT '',
+                                    enabled INTEGER NOT NULL DEFAULT 1,
+                                    sort_order INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE ga_nodes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                                    site INTEGER NOT NULL DEFAULT 0,
+                                    address TEXT NOT NULL DEFAULT '',
+                                    capacity INTEGER NOT NULL DEFAULT 0,
+                                    home_map INTEGER NOT NULL DEFAULT 0,
+                                    enabled INTEGER NOT NULL DEFAULT 1, key_sealed TEXT,
+                                    updated_at INTEGER NOT NULL DEFAULT 0)",
         ] {
             sqlx::query(ddl).execute(&live).await.expect("ddl");
         }
@@ -97,8 +108,32 @@ impl Harness {
             .await
             .expect("engine");
 
-        // 1001: PvE, two players. 1002: PvP, one winner and one loser.
-        for (id, instance_id, queue, started, sealed, winner) in [
+        // Two regions a volunteer can be placed in, in preference order, plus
+        // one that has been retired: it must not be offered, and matches played
+        // on it before must still be named.
+        for (id, label, enabled, order) in [
+            (2_i64, "Europe", 1_i64, 0_i64),
+            (3, "NA West", 1, 1),
+            (4, "Asia", 0, 2),
+        ] {
+            sqlx::query("INSERT INTO ga_sites VALUES (?, 0, ?, ?, ?)")
+                .bind(id)
+                .bind(label)
+                .bind(enabled)
+                .bind(order)
+                .execute(&live)
+                .await
+                .expect("site");
+        }
+        // Node 1 hosts in NA West; the master (node 0, no row) is Europe.
+        sqlx::query("INSERT INTO ga_nodes (id, name, site) VALUES (1, 'na-west', 3)")
+            .execute(&live)
+            .await
+            .expect("node");
+
+        // 1001: PvE on the master, two players. 1002: PvP in NA West, one
+        // winner and one loser.
+        for (id, instance_id, queue, started, sealed, winner, node) in [
             (
                 1_i64,
                 1001_i64,
@@ -106,14 +141,15 @@ impl Harness {
                 1_700_000_000_i64,
                 Some(1_700_000_600_i64),
                 Some(1_i64),
+                0_i64,
             ),
-            (2, 1002, 2, 1_700_001_000, Some(1_700_001_600), Some(1)),
+            (2, 1002, 2, 1_700_001_000, Some(1_700_001_600), Some(1), 1),
         ] {
             sqlx::query(
                 "INSERT INTO ga_instances
                  (id, instance_id, map_name, game_mode, started_at, sealed_at, outcome,
-                  winning_task_force, is_home_map, queue_id)
-                 VALUES (?, ?, '1P_CPLab01_P', 'TgGame.TgGame_Mission', ?, ?, 'ATTACKERS_WIN', ?, 0, ?)",
+                  winning_task_force, is_home_map, queue_id, node_id)
+                 VALUES (?, ?, '1P_CPLab01_P', 'TgGame.TgGame_Mission', ?, ?, 'ATTACKERS_WIN', ?, 0, ?, ?)",
             )
             .bind(id)
             .bind(instance_id)
@@ -121,6 +157,7 @@ impl Harness {
             .bind(sealed)
             .bind(winner)
             .bind(queue)
+            .bind(node)
             .execute(&live)
             .await
             .expect("instance");
@@ -220,6 +257,7 @@ impl Harness {
             live_tick: std::time::Duration::from_secs(15),
             match_ttl: std::time::Duration::from_secs(30),
             history_ttl: std::time::Duration::from_secs(3600),
+            regions_ttl: std::time::Duration::from_secs(3600),
             status_override: None,
             control_api_url: None,
             control_api_token: None,
@@ -258,6 +296,9 @@ async fn a_pve_match_keeps_every_statistic() {
     assert_eq!(body["queue_location"], "Commonwealth Prime");
     assert_eq!(body["duration_seconds"], 600);
     assert_eq!(body["balance"], Value::Null, "PvE has no rating context");
+    // Played on the master, which is Europe: node_id 0 has no row of its own.
+    assert_eq!(body["region_id"], 2);
+    assert_eq!(body["region_label"], "Europe");
 
     let players = body["participants"].as_array().expect("participants");
     assert_eq!(players.len(), 2);
@@ -287,6 +328,9 @@ async fn a_pvp_match_splits_sides_and_carries_the_ratings() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["kind"], "pvp");
     assert_eq!(body["mmr_engine"], "wl");
+    // Played on a volunteer's node, so the region comes from ga_nodes.
+    assert_eq!(body["region_id"], 3);
+    assert_eq!(body["region_label"], "NA West");
 
     let players = body["participants"].as_array().expect("participants");
     let winner = players
@@ -352,6 +396,74 @@ async fn the_archive_lists_match_ids_for_the_detail_page() {
 }
 
 #[tokio::test]
+async fn the_archive_names_the_region_and_filters_on_it() {
+    let harness = Harness::new();
+    let (router, _) = harness.build().await;
+
+    let (status, body) = get(&router, "/api/matches/recent?limit=5").await;
+    assert_eq!(status, StatusCode::OK);
+    let matches = body["matches"].as_array().expect("matches");
+    let europe = matches
+        .iter()
+        .find(|m| m["instance_id"] == 1001)
+        .expect("the PvE match");
+    let na_west = matches
+        .iter()
+        .find(|m| m["instance_id"] == 1002)
+        .expect("the PvP match");
+    assert_eq!(europe["region_label"], "Europe");
+    assert_eq!(na_west["region_label"], "NA West");
+
+    // Filtering narrows both the rows and the total, so the pager stays honest.
+    let (_, body) = get(&router, "/api/matches/recent?region=3").await;
+    assert_eq!(body["total"], 1);
+    let ids: Vec<i64> = body["matches"]
+        .as_array()
+        .expect("matches")
+        .iter()
+        .filter_map(|m| m["instance_id"].as_i64())
+        .collect();
+    assert_eq!(ids, vec![1002]);
+
+    let (_, body) = get(&router, "/api/matches/recent?region=2").await;
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["matches"][0]["instance_id"], 1001);
+
+    // A region with no games is an empty page, not an error.
+    let (status, body) = get(&router, "/api/matches/recent?region=4").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 0);
+
+    // The kind filter and the region filter combine.
+    let (_, body) = get(&router, "/api/matches/recent?kind=pvp&region=3").await;
+    assert_eq!(body["total"], 1);
+    let (_, body) = get(&router, "/api/matches/recent?kind=pvp&region=2").await;
+    assert_eq!(body["total"], 0);
+
+    // Nonsense is not an error: it means "every region".
+    let (status, body) = get(&router, "/api/matches/recent?region=nonsense").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 2);
+}
+
+#[tokio::test]
+async fn the_region_list_offers_only_enabled_regions() {
+    let harness = Harness::new();
+    let (router, _) = harness.build().await;
+
+    let (status, body) = get(&router, "/api/regions").await;
+    assert_eq!(status, StatusCode::OK);
+
+    let regions = body["regions"].as_array().expect("regions");
+    let labels: Vec<&str> = regions.iter().filter_map(|r| r["label"].as_str()).collect();
+    assert_eq!(labels, vec!["Europe", "NA West"], "Asia is disabled");
+    // The first enabled region is where the master's own instances play.
+    assert_eq!(body["default"], 2);
+    assert_eq!(regions[0]["default"], true);
+    assert_eq!(regions[1]["default"], false);
+}
+
+#[tokio::test]
 async fn signing_in_marks_your_result_in_the_lists() {
     let harness = Harness::new();
     let (router, live_path) = harness.build().await;
@@ -381,6 +493,7 @@ async fn signing_in_marks_your_result_in_the_lists() {
                 live_tick: std::time::Duration::from_secs(15),
                 match_ttl: std::time::Duration::from_secs(0),
                 history_ttl: std::time::Duration::from_secs(0),
+                regions_ttl: std::time::Duration::from_secs(0),
                 status_override: None,
                 control_api_url: None,
                 control_api_token: None,

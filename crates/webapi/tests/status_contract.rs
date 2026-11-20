@@ -102,6 +102,7 @@ impl Harness {
             live_tick: Duration::from_secs(15),
             match_ttl: Duration::from_secs(30),
             history_ttl: Duration::from_secs(3600),
+            regions_ttl: Duration::from_secs(3600),
             status_override: Some(self.path("status-override.txt")),
             control_api_url: None,
             control_api_token: None,
@@ -302,12 +303,23 @@ async fn matches_fixture(dir: &std::path::Path) -> PathBuf {
              id INTEGER PRIMARY KEY, instance_id INTEGER NOT NULL, map_name TEXT NOT NULL,
              game_mode TEXT NOT NULL, started_at INTEGER NOT NULL, sealed_at INTEGER,
              outcome TEXT, winning_task_force INTEGER, is_home_map INTEGER NOT NULL DEFAULT 0,
-             queue_id INTEGER)",
+             queue_id INTEGER, node_id INTEGER NOT NULL DEFAULT 0)",
     )
     .execute(&pool)
     .await
     .expect("ddl");
     for ddl in [
+        "CREATE TABLE ga_sites (id INTEGER PRIMARY KEY, name_msg_id INTEGER NOT NULL DEFAULT 0,
+                                label TEXT NOT NULL DEFAULT '',
+                                enabled INTEGER NOT NULL DEFAULT 1,
+                                sort_order INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE ga_nodes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                                site INTEGER NOT NULL DEFAULT 0,
+                                address TEXT NOT NULL DEFAULT '',
+                                capacity INTEGER NOT NULL DEFAULT 0,
+                                home_map INTEGER NOT NULL DEFAULT 0,
+                                enabled INTEGER NOT NULL DEFAULT 1, key_sealed TEXT,
+                                updated_at INTEGER NOT NULL DEFAULT 0)",
         "CREATE TABLE ga_queues (queue_id INTEGER, name TEXT, name_msg_id INTEGER, location_value_id INTEGER)",
         "CREATE TABLE map_game_info (map_name TEXT, friendly_name_msg_id INTEGER)",
         "CREATE TABLE asm_data_set_msg_translations (msg_id INTEGER, message TEXT)",
@@ -326,6 +338,12 @@ async fn matches_fixture(dir: &std::path::Path) -> PathBuf {
             .await
             .expect("translation");
     }
+    // Every instance in this fixture ran on the master, which is the first
+    // enabled site: Europe.
+    sqlx::query("INSERT INTO ga_sites VALUES (2, 0, 'Europe', 1, 0)")
+        .execute(&pool)
+        .await
+        .expect("site");
     sqlx::query("INSERT INTO ga_queues VALUES (1, 'umax', 100, 200)")
         .execute(&pool)
         .await
@@ -494,6 +512,7 @@ async fn recent_matches_are_newest_first_completed_only() {
     assert_eq!(matches[1]["map_label"], "Sector 20 Agent Inception Center");
     assert_eq!(matches[1]["queue_label"], "Ultra Max Security");
     assert_eq!(matches[1]["queue_location"], "Commonwealth Prime");
+    assert_eq!(matches[1]["region_label"], "Europe");
     assert_eq!(json["limit"], 8);
 }
 

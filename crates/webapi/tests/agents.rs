@@ -36,7 +36,19 @@ impl Harness {
                                         map_name TEXT NOT NULL, game_mode TEXT NOT NULL,
                                         started_at INTEGER NOT NULL, sealed_at INTEGER,
                                         outcome TEXT, winning_task_force INTEGER,
-                                        is_home_map INTEGER NOT NULL DEFAULT 0, queue_id INTEGER)",
+                                        is_home_map INTEGER NOT NULL DEFAULT 0, queue_id INTEGER,
+                                        node_id INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE ga_sites (id INTEGER PRIMARY KEY, name_msg_id INTEGER NOT NULL DEFAULT 0,
+                                    label TEXT NOT NULL DEFAULT '',
+                                    enabled INTEGER NOT NULL DEFAULT 1,
+                                    sort_order INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE ga_nodes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                                    site INTEGER NOT NULL DEFAULT 0,
+                                    address TEXT NOT NULL DEFAULT '',
+                                    capacity INTEGER NOT NULL DEFAULT 0,
+                                    home_map INTEGER NOT NULL DEFAULT 0,
+                                    enabled INTEGER NOT NULL DEFAULT 1, key_sealed TEXT,
+                                    updated_at INTEGER NOT NULL DEFAULT 0)",
             "CREATE TABLE ga_match_player_stats (
                  instance_id INTEGER NOT NULL, user_id INTEGER NOT NULL, character_id INTEGER NOT NULL,
                  task_force INTEGER, rep_points REAL, kills INTEGER, assists INTEGER,
@@ -79,6 +91,20 @@ impl Harness {
                 .expect("user");
         }
 
+        for (id, label, order) in [(2_i64, "Europe", 0_i64), (3, "NA West", 1)] {
+            sqlx::query("INSERT INTO ga_sites VALUES (?, 0, ?, 1, ?)")
+                .bind(id)
+                .bind(label)
+                .bind(order)
+                .execute(&live)
+                .await
+                .expect("site");
+        }
+        sqlx::query("INSERT INTO ga_nodes (id, name, site) VALUES (1, 'na-west', 3)")
+            .execute(&live)
+            .await
+            .expect("node");
+
         sqlx::query("INSERT INTO ga_queues (queue_id, name) VALUES (1, 'umax')")
             .execute(&live)
             .await
@@ -88,21 +114,27 @@ impl Harness {
             .await
             .expect("queue");
 
-        for (id, instance, started, queue) in [
-            (1_i64, 500_i64, 1_700_000_000_i64, 1_i64),
-            (2, 501, 1_700_100_000, 1),
+        // The first two ran on the master (Europe), the mercenary match on the
+        // volunteer node in NA West.
+        for (id, instance, started, queue, node) in [
+            (1_i64, 500_i64, 1_700_000_000_i64, 1_i64, 0_i64),
+            (2, 501, 1_700_100_000, 1, 0),
             // Mercenary: this is the one that counts as PvP.
-            (3, 502, 1_700_200_000, 2),
+            (3, 502, 1_700_200_000, 2, 1),
         ] {
             // (A queue-less instance is added further down, on purpose.)
             sqlx::query(
-                "INSERT INTO ga_instances VALUES (?, ?, 'Map_A', 'TgGame_Mission', ?, ?, 'ATTACKERS_WIN', 1, 0, ?)",
+                "INSERT INTO ga_instances
+                 (id, instance_id, map_name, game_mode, started_at, sealed_at, outcome,
+                  winning_task_force, is_home_map, queue_id, node_id)
+                 VALUES (?, ?, 'Map_A', 'TgGame_Mission', ?, ?, 'ATTACKERS_WIN', 1, 0, ?, ?)",
             )
             .bind(id)
             .bind(instance)
             .bind(started)
             .bind(started + 600)
             .bind(queue)
+            .bind(node)
             .execute(&live)
             .await
             .expect("instance");
@@ -167,6 +199,7 @@ impl Harness {
                 live_tick: std::time::Duration::from_secs(15),
                 match_ttl: std::time::Duration::from_secs(0),
                 history_ttl: std::time::Duration::from_secs(0),
+                regions_ttl: std::time::Duration::from_secs(0),
                 status_override: None,
                 control_api_url: None,
                 control_api_token: None,
@@ -390,4 +423,13 @@ async fn an_agents_matches_are_public_and_filterable() {
     assert_eq!(body["total"], 1);
     let (_, body) = get(&router, "/api/agents/2/matches?kind=pve").await;
     assert_eq!(body["total"], 2);
+
+    // The region is on every row, and filtering by it combines with the kind.
+    assert_eq!(body["matches"][0]["region_label"], "Europe");
+    let (_, body) = get(&router, "/api/agents/2/matches?region=3").await;
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["matches"][0]["instance_id"], 502);
+    assert_eq!(body["matches"][0]["region_label"], "NA West");
+    let (_, body) = get(&router, "/api/agents/2/matches?kind=pve&region=3").await;
+    assert_eq!(body["total"], 0);
 }

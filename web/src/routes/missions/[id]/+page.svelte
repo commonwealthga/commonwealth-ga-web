@@ -127,6 +127,9 @@
 			{#if detail.queue_location}
 				<span class="text-faint">{detail.queue_location}</span>
 			{/if}
+			{#if detail.region_label}
+				<span class="label border border-line-hi px-1.5 text-steel">{detail.region_label}</span>
+			{/if}
 			<span class="text-faint">{formatDateTime(new Date(detail.started_at * 1000))}</span>
 			<span class="text-faint">{duration(detail.duration_seconds)}</span>
 			<span class="text-faint">{detail.participants.length} agents</span>
@@ -183,6 +186,8 @@
 				<dd class="text-dim">{formatDayYear(new Date(detail.started_at * 1000))}</dd>
 				<dt class="label text-faint">Mode</dt>
 				<dd class="text-dim">{detail.game_mode}</dd>
+				<dt class="label text-faint">Region</dt>
+				<dd class="text-dim">{detail.region_label ?? '—'}</dd>
 				<dt class="label text-faint">Outcome</dt>
 				<dd class="text-dim">{detail.outcome ?? '—'}</dd>
 				<dt class="label text-faint">Archive id</dt>

@@ -12,7 +12,8 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::error::AppError;
 use crate::match_detail;
-use crate::matches::{Kind, LIMIT_DEFAULT, MatchSummary, PAGE_LIMIT_MAX};
+use crate::matches::{Filter, Kind, LIMIT_DEFAULT, MatchSummary, PAGE_LIMIT_MAX};
+use crate::regions::Region;
 use crate::routes::auth::current_session;
 
 #[derive(Debug, Deserialize)]
@@ -24,6 +25,16 @@ pub struct RecentQuery {
     pub offset: Option<u32>,
     /// `pvp`, `pve`, or anything else for the whole archive.
     pub kind: Option<String>,
+    /// A region id from `/api/regions`; absent or unparsable means every region.
+    pub region: Option<String>,
+}
+
+/// A region id from the query string.
+///
+/// Lenient on purpose, like the kind filter: a hand-edited URL or an id for a
+/// region that no longer exists simply shows every region instead of failing.
+pub fn read_region(raw: Option<&str>) -> Option<i64> {
+    raw?.trim().parse::<i64>().ok().filter(|id| *id > 0)
 }
 
 /// `GET /api/matches/recent?limit=N` — the newest completed missions.
@@ -40,9 +51,13 @@ pub async fn recent(
         .unwrap_or(LIMIT_DEFAULT)
         .clamp(1, PAGE_LIMIT_MAX);
     let kind = Kind::parse(query.kind.as_deref());
+    let region = read_region(query.region.as_deref());
     let offset = crate::matches::page_offset(query.page, query.offset, limit);
 
-    let (total, matches) = state.matches.page(kind, limit, offset).await?;
+    let (total, matches) = state
+        .matches
+        .page(Filter::new(kind, region), limit, offset)
+        .await?;
 
     // Results are cached for everyone; how *you* did is not, so it is attached
     // per request. Signed-out visitors get the same list without the column.
@@ -76,6 +91,7 @@ pub async fn recent(
     let page = offset / limit;
     Ok(Json(json!({
         "kind": kind.code(),
+        "region": region,
         "limit": limit,
         "page": page,
         "offset": offset,
@@ -136,6 +152,27 @@ async fn sides_for(pool: &SqlitePool, user_id: i64) -> sqlx::Result<HashMap<i64,
         }
     }
     Ok(sides)
+}
+
+/// `GET /api/regions` — the regions the site currently offers games in.
+///
+/// Read from `ga_sites`, so adding a volunteer's server or retiring one is a
+/// database edit: the archive's filter and the copy on the server page follow
+/// without a deploy. The first region is the default — where a player who never
+/// touched the in-game region setting actually plays.
+pub async fn regions(State(state): State<Arc<AppState>>) -> Result<Response, AppError> {
+    let regions: std::sync::Arc<Vec<Region>> = state
+        .regions
+        .list()
+        .await
+        .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
+
+    let default = regions.iter().find(|region| region.default).map(|r| r.id);
+    Ok(Json(json!({
+        "regions": regions.as_ref(),
+        "default": default,
+    }))
+    .into_response())
 }
 
 /// `GET /api/matches/{instance_id}` — one match in full.

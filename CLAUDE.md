@@ -62,3 +62,9 @@ CI (`.github/workflows/ci.yml`) runs all of the above.
   is `200.html`, never `index.html`.
 - Add a test with every route or helper; contracts get fixture-DB HTTP tests,
   not unit tests of the query string.
+- A mission's region is derived, never stored: `ga_instances.node_id` →
+  `ga_nodes.site` → `ga_sites.label`, with `node_id = 0` (the master) and a node
+  that declares no site both falling back to the first enabled site — the
+  control server resolves it the same way. `regions.rs` owns that rule; the
+  archive, the per-player lists and the match detail all use it, so they cannot
+  disagree. `enabled` gates what the site offers, never what history says.

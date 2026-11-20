@@ -11,6 +11,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
+use crate::regions;
 use crate::snapshot::StatsSource;
 
 pub const LIMIT_DEFAULT: u32 = 8;
@@ -90,10 +91,49 @@ impl Kind {
     }
 }
 
+/// What a match list is narrowed to: the queue kind, and optionally one region.
+///
+/// One type for both so the archive's cache key, the SQL and the response echo
+/// cannot drift apart — asking for "PvP in NA West" is one distinct cache entry,
+/// not a PvP entry that leaks the other region's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Filter {
+    pub kind: Kind,
+    /// A `ga_sites` id; `None` means every region.
+    pub region: Option<i64>,
+}
+
+impl Filter {
+    pub fn new(kind: Kind, region: Option<i64>) -> Self {
+        Self { kind, region }
+    }
+
+    /// The archive's own filter: the queue join exposes `q.code`.
+    fn sql(&self) -> String {
+        format!(
+            "{}{}",
+            self.kind.queue_filter(),
+            regions::region_predicate("i", self.region)
+        )
+    }
+
+    /// A per-player predicate, written against `ga_instances.queue_id` so it
+    /// works without joining the queue table.
+    fn player_sql(&self) -> String {
+        format!(
+            "{}{}",
+            self.kind.player_predicate(),
+            regions::region_predicate("i", self.region)
+        )
+    }
+}
+
 /// Ordered by `id`, not `started_at`: the primary key is already in
 /// insertion (chronological) order, so there is no sort to pay for. Completed
 /// missions only, and never the home map / hub instances.
-pub const RECENT_MATCHES_SQL: &str = r#"
+pub fn recent_matches_sql() -> String {
+    format!(
+        r#"
     SELECT i.id                 AS id,
            i.instance_id        AS instance_id,
            i.map_name           AS map_name,
@@ -106,6 +146,7 @@ pub const RECENT_MATCHES_SQL: &str = r#"
            q.code               AS queue_code,
            q.label              AS queue_label,
            q.location           AS queue_location,
+           {REGION_COLUMNS},
            (SELECT COUNT(DISTINCT s.user_id) FROM ga_match_player_stats s
              WHERE s.instance_id = i.instance_id) AS players
     FROM ga_instances i
@@ -125,16 +166,24 @@ pub const RECENT_MATCHES_SQL: &str = r#"
           LEFT JOIN asm_data_set_msg_translations mt ON mt.msg_id = g.name_msg_id
           LEFT JOIN asm_data_set_valid_values vv ON vv.value_id = g.location_value_id
     ) q ON q.id = i.queue_id
+    {REGION_JOIN}
     WHERE i.is_home_map = 0 AND i.sealed_at IS NOT NULL
       -- A queue is what makes an instance a match. Instances without one are
       -- the hub, open-world city trips and test spawns; they are noise on a
       -- match archive and would pollute every player's record.
-      AND i.queue_id IS NOT NULL{FILTER}
+      AND i.queue_id IS NOT NULL{{FILTER}}
     ORDER BY i.id DESC
     LIMIT ? OFFSET ?
-"#;
+"#,
+        REGION_COLUMNS = regions::region_columns(),
+        REGION_JOIN = regions::region_join("i"),
+    )
+}
 
 /// Total rows for the same filter, so the UI can say how many pages there are.
+///
+/// The region predicate needs no join of its own: it is a correlated lookup on
+/// the instance row (`regions::site_of`).
 const COUNT_SQL: &str = r#"
     SELECT COUNT(*) AS total
     FROM ga_instances i
@@ -146,8 +195,8 @@ const COUNT_SQL: &str = r#"
       AND i.queue_id IS NOT NULL{FILTER}
 "#;
 
-fn with_filter(sql: &str, kind: Kind) -> String {
-    sql.replace("{FILTER}", &kind.queue_filter())
+fn with_filter(sql: &str, filter: Filter) -> String {
+    sql.replace("{FILTER}", &filter.sql())
 }
 
 /// One completed match, from one player's point of view.
@@ -166,6 +215,9 @@ pub struct PlayerMatch {
     pub queue_code: Option<String>,
     pub queue_label: Option<String>,
     pub queue_location: Option<String>,
+    /// The region the mission ran in; `None` when the instance cannot be placed.
+    pub region_id: Option<i64>,
+    pub region_label: Option<String>,
     pub kills: i64,
     pub deaths: i64,
     pub assists: i64,
@@ -177,10 +229,13 @@ pub struct PlayerMatch {
 
 /// A player's matches, newest first, with the same paging and filter as the
 /// archive. Used for both the signed-in history and the public agent profile.
-const PLAYER_MATCHES_SQL: &str = r#"
+fn player_matches_sql() -> String {
+    format!(
+        r#"
     SELECT i.id, i.instance_id, i.map_name, m.label AS map_label, i.game_mode,
            i.started_at, i.sealed_at, i.outcome, i.winning_task_force, MAX(s.task_force) AS task_force,
            q.code AS queue_code, q.label AS queue_label, q.location AS queue_location,
+           {REGION_COLUMNS},
            COALESCE(SUM(s.kills), 0) AS kills,
            COALESCE(SUM(s.deaths), 0) AS deaths,
            COALESCE(SUM(s.assists), 0) AS assists,
@@ -204,12 +259,17 @@ const PLAYER_MATCHES_SQL: &str = r#"
             LEFT JOIN asm_data_set_msg_translations mt ON mt.msg_id = g.name_msg_id
             LEFT JOIN asm_data_set_valid_values vv ON vv.value_id = g.location_value_id
       ) q ON q.id = i.queue_id
+      {REGION_JOIN}
      WHERE s.user_id = ?
-       AND i.queue_id IS NOT NULL{FILTER}
+       AND i.queue_id IS NOT NULL{{FILTER}}
      GROUP BY i.instance_id
      ORDER BY i.id DESC
      LIMIT ? OFFSET ?
-"#;
+"#,
+        REGION_COLUMNS = regions::region_columns(),
+        REGION_JOIN = regions::region_join("i"),
+    )
+}
 
 /// Counting a player's matches.
 ///
@@ -229,17 +289,17 @@ const PLAYER_MATCHES_COUNT_SQL: &str = r#"
 pub async fn player_matches(
     live: &SqlitePool,
     user_id: i64,
-    kind: Kind,
+    filter: Filter,
     limit: u32,
     offset: u32,
 ) -> Result<(i64, Vec<PlayerMatch>), MatchError> {
     let limit = limit.clamp(1, PAGE_LIMIT_MAX);
     let total: i64 =
-        sqlx::query_scalar(&PLAYER_MATCHES_COUNT_SQL.replace("{FILTER}", &kind.player_predicate()))
+        sqlx::query_scalar(&PLAYER_MATCHES_COUNT_SQL.replace("{FILTER}", &filter.player_sql()))
             .bind(user_id)
             .fetch_one(live)
             .await?;
-    let rows: Vec<PlayerMatch> = sqlx::query_as(&with_filter(PLAYER_MATCHES_SQL, kind))
+    let rows: Vec<PlayerMatch> = sqlx::query_as(&with_filter(&player_matches_sql(), filter))
         .bind(user_id)
         .bind(limit as i64)
         .bind(offset as i64)
@@ -268,6 +328,10 @@ pub struct MatchSummary {
     pub queue_label: Option<String>,
     /// The queue's location, when it has one, e.g. "Commonwealth Prime".
     pub queue_location: Option<String>,
+    /// The region the mission ran in, e.g. `Europe` or `NA West`; `None` when
+    /// the instance cannot be placed (a node whose site no longer exists).
+    pub region_id: Option<i64>,
+    pub region_label: Option<String>,
     /// Participants, taken from the per-player stats table — `player_count` on
     /// the instance row is decremented as players leave and ends up at zero.
     pub players: i64,
@@ -291,7 +355,7 @@ pub struct MatchService {
     /// Window cached once per filter and sliced per request, so the number of
     /// distinct `limit`/`page` combinations a client asks for cannot multiply
     /// queries.
-    cache: Mutex<Vec<(Kind, Instant, Vec<MatchSummary>)>>,
+    cache: Mutex<Vec<(Filter, Instant, Vec<MatchSummary>)>>,
 }
 
 impl MatchService {
@@ -306,7 +370,7 @@ impl MatchService {
     /// One page of the archive, plus the total for the current filter.
     pub async fn page(
         &self,
-        kind: Kind,
+        filter: Filter,
         limit: u32,
         offset: u32,
     ) -> Result<(i64, Vec<MatchSummary>), MatchError> {
@@ -315,9 +379,9 @@ impl MatchService {
         let pool = &pool;
 
         if offset + limit <= CACHE_WINDOW
-            && let Some(rows) = self.cached_window(kind).await
+            && let Some(rows) = self.cached_window(filter).await
         {
-            let total: i64 = sqlx::query_scalar(&with_filter(COUNT_SQL, kind))
+            let total: i64 = sqlx::query_scalar(&with_filter(COUNT_SQL, filter))
                 .fetch_one(pool)
                 .await?;
             let slice = rows
@@ -328,10 +392,10 @@ impl MatchService {
             return Ok((total, slice));
         }
 
-        let total: i64 = sqlx::query_scalar(&with_filter(COUNT_SQL, kind))
+        let total: i64 = sqlx::query_scalar(&with_filter(COUNT_SQL, filter))
             .fetch_one(pool)
             .await?;
-        let rows: Vec<MatchSummary> = sqlx::query_as(&with_filter(RECENT_MATCHES_SQL, kind))
+        let rows: Vec<MatchSummary> = sqlx::query_as(&with_filter(&recent_matches_sql(), filter))
             .bind(limit as i64)
             .bind(offset as i64)
             .fetch_all(pool)
@@ -340,10 +404,10 @@ impl MatchService {
     }
 
     /// The cached window for a filter, refreshed when stale.
-    async fn cached_window(&self, kind: Kind) -> Option<Vec<MatchSummary>> {
+    async fn cached_window(&self, filter: Filter) -> Option<Vec<MatchSummary>> {
         {
             let cache = self.cache.lock().await;
-            if let Some((_, at, rows)) = cache.iter().find(|(cached, _, _)| *cached == kind)
+            if let Some((_, at, rows)) = cache.iter().find(|(cached, _, _)| *cached == filter)
                 && at.elapsed() < self.ttl
             {
                 return Some(rows.clone());
@@ -352,7 +416,7 @@ impl MatchService {
 
         let pool = self.stats.pool().await?;
         let pool = &pool;
-        let rows: Vec<MatchSummary> = sqlx::query_as(&with_filter(RECENT_MATCHES_SQL, kind))
+        let rows: Vec<MatchSummary> = sqlx::query_as(&with_filter(&recent_matches_sql(), filter))
             .bind(CACHE_WINDOW as i64)
             .bind(0_i64)
             .fetch_all(pool)
@@ -360,8 +424,8 @@ impl MatchService {
             .ok()?;
 
         let mut cache = self.cache.lock().await;
-        cache.retain(|(cached, _, _)| *cached != kind);
-        cache.push((kind, Instant::now(), rows.clone()));
+        cache.retain(|(cached, _, _)| *cached != filter);
+        cache.push((filter, Instant::now(), rows.clone()));
         Some(rows)
     }
 }
@@ -383,6 +447,20 @@ mod tests {
         assert_eq!(Kind::parse(Some("pvp")), Kind::Pvp);
         assert_eq!(Kind::parse(Some("nonsense")), Kind::All);
         assert_eq!(Kind::parse(None), Kind::All);
+    }
+
+    #[test]
+    fn a_region_narrows_the_list_without_replacing_the_kind() {
+        let pvp_na = Filter::new(Kind::Pvp, Some(3)).sql();
+        assert!(
+            pvp_na.contains("'merc'"),
+            "the kind filter survives: {pvp_na}"
+        );
+        assert!(pvp_na.contains("= 3"), "the region is applied: {pvp_na}");
+
+        let pve_all = Filter::new(Kind::Pve, None);
+        assert_eq!(pve_all.sql(), Kind::Pve.queue_filter());
+        assert_eq!(Filter::new(Kind::All, None).sql(), "");
     }
 
     #[test]

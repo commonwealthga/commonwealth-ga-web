@@ -12,7 +12,8 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::agents::{self, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX};
 use crate::error::{ApiResult, AppError};
-use crate::matches::{self as match_data, Kind, page_offset};
+use crate::matches::{self as match_data, Filter, Kind, page_offset};
+use crate::routes::matches::read_region;
 
 #[derive(Debug, Deserialize)]
 pub struct DirectoryQuery {
@@ -26,6 +27,8 @@ pub struct DirectoryQuery {
 #[derive(Debug, Deserialize)]
 pub struct AgentMatchesQuery {
     kind: Option<String>,
+    /// A region id from `/api/regions`; absent means every region.
+    region: Option<String>,
     limit: Option<u32>,
     page: Option<u32>,
     offset: Option<u32>,
@@ -120,15 +123,18 @@ pub async fn matches(
         .unwrap_or(PAGE_LIMIT_DEFAULT)
         .clamp(1, PAGE_LIMIT_MAX);
     let kind = Kind::parse(query.kind.as_deref());
+    let region = read_region(query.region.as_deref());
     let offset = page_offset(query.page, query.offset, limit);
 
-    let (total, rows) = match_data::player_matches(live, user_id, kind, limit, offset)
-        .await
-        .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
+    let (total, rows) =
+        match_data::player_matches(live, user_id, Filter::new(kind, region), limit, offset)
+            .await
+            .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
 
     Ok(Json(json!({
         "user_id": user_id,
         "kind": kind.code(),
+        "region": region,
         "limit": limit,
         "page": offset / limit,
         "offset": offset,

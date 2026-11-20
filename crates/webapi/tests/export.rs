@@ -62,6 +62,7 @@ impl Harness {
             live_tick: Duration::from_secs(15),
             match_ttl: Duration::from_secs(0),
             history_ttl: Duration::from_secs(0),
+            regions_ttl: Duration::from_secs(0),
             status_override: None,
             control_api_url: None,
             control_api_token: None,

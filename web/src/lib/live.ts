@@ -38,6 +38,9 @@ export interface MatchSummary {
 	queue_code: string | null;
 	queue_label: string | null;
 	queue_location: string | null;
+	/** The region the mission ran in, e.g. `Europe`; null when unplaceable. */
+	region_id: number | null;
+	region_label: string | null;
 	players: number;
 	/** Present only when the request carried a session. */
 	viewer: ViewerOutcome | null;
@@ -90,6 +93,8 @@ export type MatchKindFilter = 'all' | 'pvp' | 'pve';
 
 export interface MatchPage {
 	kind: string;
+	/** The region the list is narrowed to; null means every region. */
+	region: number | null;
 	limit: number;
 	page: number;
 	total: number;
@@ -100,13 +105,15 @@ export interface MatchPage {
 export async function fetchMatchPage(
 	kind: MatchKindFilter,
 	page: number,
-	limit = 20
+	limit = 20,
+	region: number | null = null
 ): Promise<MatchPage> {
 	const params = new URLSearchParams({
 		kind,
 		page: String(page),
 		limit: String(limit)
 	});
+	if (region !== null) params.set('region', String(region));
 	const response = await fetch(`/api/matches/recent?${params.toString()}`, {
 		headers: { accept: 'application/json' }
 	});

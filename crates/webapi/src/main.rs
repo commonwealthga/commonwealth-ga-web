@@ -171,9 +171,14 @@ fn warm_caches(state: Arc<AppState>) {
             Ok(series) => tracing::info!(buckets = series.times.len(), "activity cache warmed"),
             Err(err) => tracing::warn!(error = %err, "activity warm-up failed"),
         }
-        match state.matches.page(webapi::matches::Kind::All, 1, 0).await {
+        let all = webapi::matches::Filter::new(webapi::matches::Kind::All, None);
+        match state.matches.page(all, 1, 0).await {
             Ok((_, rows)) => tracing::info!(rows = rows.len(), "archive cache warmed"),
             Err(err) => tracing::warn!(error = %err, "archive warm-up failed"),
+        }
+        match state.regions.list().await {
+            Ok(regions) => tracing::info!(regions = regions.len(), "region list warmed"),
+            Err(err) => tracing::warn!(error = %err, "region warm-up failed"),
         }
     });
 }

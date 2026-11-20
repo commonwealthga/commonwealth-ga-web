@@ -133,14 +133,17 @@
 		}
 	];
 
+	let { data } = $props();
+
 	const facts = [
 		{ k: 'Platform', v: 'Windows · Linux' },
 		{ k: 'Cost', v: 'Free' },
 		{ k: 'Start at', v: 'Level 50' },
-		{ k: 'Server', v: 'London' }
+		// Named by the server itself, so a region coming online or retiring
+		// reaches this line without a copy edit. Read once, like the count: the
+		// load has already happened, this is not a live value.
+		{ k: 'Regions', v: untrack(() => data.regionNames) || 'Europe' }
 	];
-
-	let { data } = $props();
 
 	// Seeded with the server's reading, so the number is in the HTML; the live
 	// stream replaces it a moment later without the page shifting. Read once on
@@ -187,9 +190,10 @@
 
 		<p class="max-w-xl text-base leading-relaxed text-dim">
 			Global Agenda was a team shooter from 2010 that Hi-Rez Studios shut down in 2018. This is a
-			volunteer-run private server for it, hosted in London with an active
-			playerbase. You start at level 50 with everything
-			unlocked, and the game picks up at the endgame.
+			volunteer-run private server for it, with an active playerbase. The central server is
+			hosted in London and North American players can pick the US West server in the game's
+			region settings — same account, same record, better ping. You start at level 50 with
+			everything unlocked, and the game picks up at the endgame.
 		</p>
 
 		<!--

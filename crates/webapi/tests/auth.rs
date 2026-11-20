@@ -68,11 +68,31 @@ impl Harness {
             "CREATE TABLE ga_instances (
                  id INTEGER PRIMARY KEY, instance_id INTEGER, map_name TEXT, game_mode TEXT,
                  started_at INTEGER, sealed_at INTEGER, outcome TEXT, winning_task_force INTEGER,
-                 is_home_map INTEGER DEFAULT 0, queue_id INTEGER)",
+                 is_home_map INTEGER DEFAULT 0, queue_id INTEGER,
+                 node_id INTEGER NOT NULL DEFAULT 0)",
         )
         .execute(&live)
         .await
         .expect("ddl");
+        for ddl in [
+            "CREATE TABLE ga_sites (id INTEGER PRIMARY KEY, name_msg_id INTEGER NOT NULL DEFAULT 0,
+                                    label TEXT NOT NULL DEFAULT '',
+                                    enabled INTEGER NOT NULL DEFAULT 1,
+                                    sort_order INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE ga_nodes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                                    site INTEGER NOT NULL DEFAULT 0,
+                                    address TEXT NOT NULL DEFAULT '',
+                                    capacity INTEGER NOT NULL DEFAULT 0,
+                                    home_map INTEGER NOT NULL DEFAULT 0,
+                                    enabled INTEGER NOT NULL DEFAULT 1, key_sealed TEXT,
+                                    updated_at INTEGER NOT NULL DEFAULT 0)",
+        ] {
+            sqlx::query(ddl).execute(&live).await.expect("region ddl");
+        }
+        sqlx::query("INSERT INTO ga_sites VALUES (2, 0, 'Europe', 1, 0)")
+            .execute(&live)
+            .await
+            .expect("site");
         for ddl in [
             "CREATE TABLE ga_queues (queue_id INTEGER, name TEXT, name_msg_id INTEGER, location_value_id INTEGER)",
             "CREATE TABLE map_game_info (map_name TEXT, friendly_name_msg_id INTEGER)",
@@ -128,7 +148,12 @@ impl Harness {
             .expect("row");
 
         // One match for this player, so /api/me/matches has something to return.
-        sqlx::query("INSERT INTO ga_instances VALUES (1, 500, '1P_CPLab01_P', 'TgGame_Mission', 1000, 1600, 'ATTACKERS_WIN', 1, 0, 1)")
+        sqlx::query(
+            "INSERT INTO ga_instances
+             (id, instance_id, map_name, game_mode, started_at, sealed_at, outcome,
+              winning_task_force, is_home_map, queue_id)
+             VALUES (1, 500, '1P_CPLab01_P', 'TgGame_Mission', 1000, 1600, 'ATTACKERS_WIN', 1, 0, 1)",
+        )
             .execute(&live)
             .await
             .expect("row");
@@ -169,6 +194,7 @@ impl Harness {
             live_tick: Duration::from_secs(15),
             match_ttl: Duration::from_secs(30),
             history_ttl: Duration::from_secs(3600),
+            regions_ttl: Duration::from_secs(3600),
             status_override: None,
             control_api_url: None,
             control_api_token: None,
@@ -413,6 +439,7 @@ async fn online_history_returns_parallel_arrays() {
         live_tick: Duration::from_secs(15),
         match_ttl: Duration::from_secs(30),
         history_ttl: Duration::from_secs(3600),
+        regions_ttl: Duration::from_secs(3600),
         status_override: None,
         control_api_url: None,
         control_api_token: None,
@@ -481,6 +508,7 @@ async fn activity_window_zero_returns_everything() {
         live_tick: Duration::from_secs(15),
         match_ttl: Duration::from_secs(30),
         history_ttl: Duration::from_secs(3600),
+        regions_ttl: Duration::from_secs(3600),
         status_override: None,
         control_api_url: None,
         control_api_token: None,

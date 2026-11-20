@@ -75,6 +75,9 @@ export interface MatchDetail {
 	queue_label: string | null;
 	queue_location: string | null;
 	queue_description: string | null;
+	/** The region the mission ran in, e.g. `Europe` or `NA West`. */
+	region_id: number | null;
+	region_label: string | null;
 	game_mode: string;
 	outcome: string | null;
 	winning_task_force: number | null;

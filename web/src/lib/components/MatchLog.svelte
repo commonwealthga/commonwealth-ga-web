@@ -1,7 +1,15 @@
 <script lang="ts">
 	import { fetchMatchPage, type MatchKindFilter, type MatchSummary } from '$lib/live';
+	import { fetchRegions, type Region } from '$lib/regions';
 	import { afterNavigate } from '$app/navigation';
-	import { readKind, readPage, trackScroll, restoreScroll, writeListState } from '$lib/listquery';
+	import {
+		readKind,
+		readPage,
+		readText,
+		trackScroll,
+		restoreScroll,
+		writeListState
+	} from '$lib/listquery';
 	import {
 		durationLabel,
 		matchMapName,
@@ -25,6 +33,9 @@
 	let hasMore = $state(false);
 	let page = $state(readPage() - 1);
 	let kind = $state<MatchKindFilter>(readKind(['all', 'pvp', 'pve'], 'all'));
+	let region = $state<number | null>(readRegion());
+	/** The regions the server offers, for the filter. Empty until it answers. */
+	let regions = $state<Region[]>([]);
 
 	// Back and Forward land here as navigations, and on a Back the component is
 	// mounted before the address settles, so re-read after each one rather than
@@ -33,8 +44,30 @@
 	afterNavigate(() => {
 		const nextPage = readPage() - 1;
 		const nextKind = readKind(['all', 'pvp', 'pve'] as const, 'all' as MatchKindFilter);
+		const nextRegion = readRegion();
 		if (nextKind !== kind) kind = nextKind;
 		if (nextPage !== page) page = nextPage;
+		if (nextRegion !== region) region = nextRegion;
+	});
+
+	// The filter options are the server's region list, so a node coming online
+	// or being retired shows up here without a deploy.
+	$effect(() => {
+		let cancelled = false;
+		fetchRegions().then((list) => {
+			if (cancelled) return;
+			regions = list.regions;
+			// A bookmarked filter for a region that has since been retired would
+			// otherwise show an empty archive with no chip selected; fall back to
+			// every region instead, and say so in the address.
+			if (region !== null && !list.regions.some((option) => option.id === region)) {
+				region = null;
+				writeListState({ params: { region: null } });
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
 	});
 	let phase = $state<'loading' | 'ready' | 'error'>('loading');
 	let problem = $state('');
@@ -45,13 +78,20 @@
 		{ value: 'pve', label: 'PvE' }
 	];
 
+	/** The region in the address, or null for "every region". */
+	function readRegion(): number | null {
+		const parsed = Number.parseInt(readText('region'), 10);
+		return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+	}
+
 	$effect(() => {
 		const requestedKind = kind;
 		const requestedPage = page;
+		const requestedRegion = region;
 		let cancelled = false;
 		phase = 'loading';
 
-		fetchMatchPage(requestedKind, requestedPage, limit)
+		fetchMatchPage(requestedKind, requestedPage, limit, requestedRegion)
 			.then((body) => {
 				if (cancelled) return;
 				matches = body.matches;
@@ -77,18 +117,28 @@
 		writeListState({ page: 1, kind });
 	}
 
+	function chooseRegion(next: number | null) {
+		if (next === region) return;
+		region = next;
+		page = 0;
+		writeListState({ page: 1, kind, params: { region: regionParam(next) } });
+	}
+
 	function goTo(next: number) {
 		page = Math.max(0, next);
-		writeListState({ page: page + 1, kind });
+		writeListState({ page: page + 1, kind, params: { region: regionParam(region) } });
 	}
+
+	/** The address carries a region as text; `null` removes it. */
+	const regionParam = (value: number | null) => (value === null ? null : String(value));
 
 	const winnerClass = (tf: number | null) =>
 		tf === 1 ? 'text-ember' : tf === 2 ? 'text-steel' : 'text-faint';
 </script>
 
 {#if filtered}
-	<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-		<div class="flex items-center gap-1">
+	<div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+		<div class="flex flex-wrap items-center gap-1">
 			{#each KINDS as option (option.value)}
 				<button
 					type="button"
@@ -100,6 +150,32 @@
 					{option.label}
 				</button>
 			{/each}
+
+			<!-- One region is not a choice: the filter appears with the second
+			     node, and grows with every region the server adds. -->
+			{#if regions.length > 1}
+				<span class="mx-2 h-3 w-px bg-line-hi" aria-hidden="true"></span>
+				<button
+					type="button"
+					class="label border px-2.5 py-1 transition-colors {region === null
+						? 'border-ember/60 text-ember'
+						: 'border-transparent text-faint hover:text-dim'}"
+					onclick={() => chooseRegion(null)}
+				>
+					All regions
+				</button>
+				{#each regions as option (option.id)}
+					<button
+						type="button"
+						class="label border px-2.5 py-1 transition-colors {region === option.id
+							? 'border-ember/60 text-ember'
+							: 'border-transparent text-faint hover:text-dim'}"
+						onclick={() => chooseRegion(option.id)}
+					>
+						{option.label}
+					</button>
+				{/each}
+			{/if}
 		</div>
 		<span class="label text-faint">
 			{#if phase === 'ready'}
@@ -157,7 +233,14 @@
 
 					<span class="min-w-0">
 						<span class="block truncate text-sm text-ink">{matchMapName(match)}</span>
-						<span class="label mt-1 block truncate text-faint">{matchQueue(match)}</span>
+						<span class="mt-1 flex items-center gap-2">
+							<span class="label truncate text-faint">{matchQueue(match)}</span>
+							{#if match.region_label}
+								<span class="label shrink-0 border border-line-hi px-1.5 text-steel"
+									>{match.region_label}</span
+								>
+							{/if}
+						</span>
 					</span>
 
 					<span class="label whitespace-nowrap {winnerClass(won)} sm:order-none">

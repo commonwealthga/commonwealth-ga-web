@@ -154,10 +154,11 @@ read-only, hence the writable default.
 | `/api/status` | **Frozen contract.** Plain text, e.g. `3 players in-game` (or `1 player in-game`). The Discord bot polls it and prints the body verbatim |
 | `/api/health` | JSON liveness: live/snapshot/site DB availability |
 | `/api/live` | Server-sent events carrying `{ok, players, text, ts}` |
-| `/api/matches/recent?kind=&page=&limit=N` | Newest completed missions, paged (`kind` = `all`, `pvp`, `pve`). Adds `viewer` per match when signed in |
+| `/api/matches/recent?kind=&region=&page=&limit=N` | Newest completed missions, paged (`kind` = `all`, `pvp`, `pve`, `region` = a `ga_sites` id). Every row carries `region_id`/`region_label`; adds `viewer` per match when signed in |
+| `/api/regions` | The regions the server currently offers games in, in preference order, with the default one marked. Read from `ga_sites`, so enabling or retiring a node updates the site's filters and copy without a deploy |
 | `/api/agents?q=&page=&limit=` | Public agent directory, most recently active first, name search |
 | `/api/agents/{user_id}` | Public career profile: totals, per-class rating with leaderboard rank |
-| `/api/agents/{user_id}/matches?kind=&page=` | That agent's matches (`kind` = `all`, `pvp`, `pve`) |
+| `/api/agents/{user_id}/matches?kind=&region=&page=` | That agent's matches (`kind` = `all`, `pvp`, `pve`, optionally one region) |
 | `/api/agents/{user_id}/history?class=&days=` | Rating over time for one class (or all) |
 | `/api/leaderboard?class=&page=` | Current standings for a class |
 | `/api/me/settings` | Your toggles (`GET`) and changes to them (`POST`), relayed to the control server |

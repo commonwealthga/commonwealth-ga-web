@@ -27,6 +27,8 @@ export interface MyMatch {
 	queue_code: string | null;
 	queue_label: string | null;
 	queue_location: string | null;
+	region_id: number | null;
+	region_label: string | null;
 	kills: number;
 	deaths: number;
 	assists: number;

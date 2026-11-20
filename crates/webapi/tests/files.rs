@@ -25,6 +25,7 @@ async fn harness(dir: &TempDir) -> (axum::Router, PathBuf) {
         live_tick: std::time::Duration::from_secs(15),
         match_ttl: std::time::Duration::from_secs(30),
         history_ttl: std::time::Duration::from_secs(3600),
+        regions_ttl: std::time::Duration::from_secs(3600),
         status_override: None,
         control_api_url: None,
         control_api_token: None,

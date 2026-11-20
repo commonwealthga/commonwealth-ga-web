@@ -86,6 +86,9 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/guides/{id}/thumb", post(guides::thumb))
         // Newest completed missions, for the public archive.
         .route("/matches/recent", get(matches::recent))
+        // The regions the site offers games in: the archive's filter options,
+        // and the copy that tells a player which region is the default.
+        .route("/regions", get(matches::regions))
         // One match in full: scoreboard, and the PvP rating context.
         .route("/matches/{instance_id}", get(matches::detail))
         // Public agent directory, profiles, rating history and leaderboards.

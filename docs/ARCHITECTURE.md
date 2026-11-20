@@ -86,6 +86,27 @@ The page itself (`web/src/routes/missions/[id]`) renders on the client: which
 layout applies is only knowable from the database at request time, and fetching
 that in the browser keeps the shell identical for every match.
 
+### Regions: where a mission ran
+
+Games can run in more than one region. Nothing in the archive records that
+directly: `ga_instances.node_id` says which node hosted the mission (`0` is the
+master itself) and `ga_nodes.site` says which site — a `ga_sites` row, the same
+list the retail client shows in its region settings — that node belongs to.
+
+`crates/webapi/src/regions.rs` owns that mapping, including the two fallbacks
+the control server also applies (`InstanceRegistry::SiteOfInstance`): the master's
+node, and a node that never declared a site, both resolve to the *master's site*.
+That site lives in the server's config file rather than the database, so it is
+resolved the way the server resolves a player with no preference: the first
+enabled site in `ga_sites.sort_order`. Moving the master region is therefore a
+database edit, not a code change.
+
+`enabled` decides what the site *offers* (`/api/regions` → the archive's region
+filter and the copy on `/server` and `/`) but never what history *says*: a match
+played on a volunteer's node keeps its region label after that node is retired.
+Both the archive query and the match detail join the region in, so the list, the
+filter and the detail page can never disagree about where a mission ran.
+
 ### Player settings: the site relays, the control server decides
 
 The switches that used to be chat commands only (`-togglebrokensuits`,

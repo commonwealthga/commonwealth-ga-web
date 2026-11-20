@@ -30,6 +30,11 @@
 				which task force did it.
 			</li>
 			<li>
+				<span class="text-ink">Region</span> — the server the mission ran on. Europe is where games
+				go unless a player picks another region in the game's settings; the match is the same as
+				any other either way.
+			</li>
+			<li>
 				<span class="text-ink">Agents</span> — participants with recorded statistics. Instances
 				that never filled show low counts.
 			</li>
@@ -43,9 +48,9 @@
 	<Panel label="Digging further">
 		<p class="text-sm leading-relaxed text-dim">
 			Click any match for the full scoreboard. PvP matches carry ratings and class matchups; PvE
-			missions keep the raw mission statistics. Use the filter above to see only the queue type
-			you care about, and <a class="text-ember hover:text-amber" href="/agents">the agent
-			directory</a> to follow a player instead of a match.
+			missions keep the raw mission statistics. Use the filters above to see only the queue type
+			or the region you care about, and <a class="text-ember hover:text-amber" href="/agents">the
+			agent directory</a> to follow a player instead of a match.
 		</p>
 	</Panel>
 </div>

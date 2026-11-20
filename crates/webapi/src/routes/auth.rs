@@ -17,8 +17,8 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::auth::{self, SESSION_COOKIE, Session};
 use crate::error::{ApiResult, AppError};
-use crate::matches::{Kind, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX};
-use crate::routes::matches::RecentQuery;
+use crate::matches::{Filter, Kind, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX};
+use crate::routes::matches::{RecentQuery, read_region};
 
 #[derive(Debug, Deserialize)]
 pub struct LoginBody {
@@ -166,18 +166,26 @@ pub async fn matches(
         .unwrap_or(PAGE_LIMIT_DEFAULT)
         .clamp(1, PAGE_LIMIT_MAX);
     let kind = Kind::parse(query.kind.as_deref());
+    let region = read_region(query.region.as_deref());
     let offset = match (query.page, query.offset) {
         (Some(page), _) => page.saturating_mul(limit),
         (None, Some(offset)) => offset,
         _ => 0,
     };
 
-    let (total, rows) = crate::matches::player_matches(live, session.user_id, kind, limit, offset)
-        .await
-        .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
+    let (total, rows) = crate::matches::player_matches(
+        live,
+        session.user_id,
+        Filter::new(kind, region),
+        limit,
+        offset,
+    )
+    .await
+    .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
 
     Ok(Json(json!({
         "kind": kind.code(),
+        "region": region,
         "limit": limit,
         "page": offset / limit,
         "offset": offset,

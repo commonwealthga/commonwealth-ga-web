@@ -352,7 +352,14 @@
 								></span>
 								<span class="min-w-0">
 									<span class="block truncate text-sm text-ink">{matchMapName(match)}</span>
-									<span class="label mt-1 block truncate text-faint">{matchQueue(match)}</span>
+									<span class="mt-1 flex items-center gap-2">
+										<span class="label truncate text-faint">{matchQueue(match)}</span>
+										{#if match.region_label}
+											<span class="label shrink-0 border border-line-hi px-1.5 text-steel"
+												>{match.region_label}</span
+											>
+										{/if}
+									</span>
 								</span>
 								<span class="label whitespace-nowrap">
 									<span

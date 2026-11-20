@@ -10,7 +10,8 @@
 
 - Free to play. No shop, no paid tiers, no catch-up grind. All cosmetic items are
   unlocked from the start.
-- Hosted in London, reachable worldwide. Windows and Linux clients.
+- Two regions, one account: Europe (hosted in London, the default) and US West,
+  chosen in the game's region settings. Windows and Linux clients.
 - Accounts are in-game accounts: install the launcher, sign in, play.
 - Development is public: the server software, website and tooling are open source.
 
@@ -24,7 +25,7 @@
   Friday raids, Saturday challenge matches, Sunday mercenary. Times are shown in
   the visitor's own timezone.
 - [Missions](https://commonwealth.ydns.eu/missions): every completed mission on
-  record, with map, mode, winner, duration and player count.
+  record, with map, mode, region, winner, duration and player count.
 - [Guides](https://commonwealth.ydns.eu/guides): player-written guides to
   missions, classes and modes.
 - [Builds](https://commonwealth.ydns.eu/builds): player-written skill trees for
@@ -43,6 +44,10 @@
   `3 players in-game`. The canonical player count.
 - `https://commonwealth.ydns.eu/api/players` — the same reading as JSON:
   `{"ok":true,"players":3,"text":"3 players in-game","ts":...}`.
+- `https://commonwealth.ydns.eu/api/regions` — the regions the server currently
+  offers, in preference order: `{"regions":[{"id":2,"label":"Europe","default":true},
+  ...],"default":2}`. Missions carry `region_id` and `region_label`, and
+  `/api/matches/recent?region=<id>` filters on them.
 - `https://commonwealth.ydns.eu/sitemap.xml` — every indexable page, including
   published guides and builds.
 - The player count appears in the server-rendered HTML of `/` and `/server`, so it

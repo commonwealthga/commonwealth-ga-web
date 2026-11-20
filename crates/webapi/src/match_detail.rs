@@ -18,6 +18,8 @@
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
 
+use crate::regions;
+
 /// Queues that are player-versus-player. Everything else is PvE.
 pub const PVP_QUEUES: [&str; 3] = ["merc", "1v1", "beta_pvp"];
 
@@ -62,6 +64,9 @@ pub struct MatchDetail {
     pub queue_location: Option<String>,
     /// Queue description; the Double Agent queues differ only here.
     pub queue_description: Option<String>,
+    /// The region the mission ran in, e.g. `Europe` or `NA West`.
+    pub region_id: Option<i64>,
+    pub region_label: Option<String>,
     pub game_mode: String,
     pub outcome: Option<String>,
     pub winning_task_force: Option<i64>,
@@ -173,22 +178,19 @@ pub fn win_probability(delta: f64) -> f64 {
     crate::mmr::win_probability(1000.0 + delta, 1000.0)
 }
 
-/// Load one match. `viewer` is the signed-in user id, when there is one.
-pub async fn load(
-    live: &SqlitePool,
-    instance_id: i64,
-    viewer: Option<i64>,
-) -> Result<Option<MatchDetail>, sqlx::Error> {
-    if instance_id <= 0 {
-        // `instance_id` only identifies rows when it is non-zero.
-        return Ok(None);
-    }
-
-    let header = sqlx::query(
+/// The header row: the map, the queue and the region, with the client's own
+/// names for each.
+///
+/// The region is the one field that is not on the instance row: it is resolved
+/// through the node that hosted the match (`regions::site_of`), which is also
+/// what the archive's filter uses.
+fn header_sql() -> String {
+    format!(
         "SELECT i.instance_id, i.map_name, m.label AS map_label, i.game_mode,
                 i.outcome, i.winning_task_force, i.started_at, i.sealed_at,
                 q.code AS queue_code, q.label AS queue_label, q.location AS queue_location,
-                q.description AS queue_description
+                q.description AS queue_description,
+                {REGION_COLUMNS}
            FROM ga_instances i
            LEFT JOIN (
                SELECT mg.map_name AS name, mt.message AS label
@@ -203,14 +205,31 @@ pub async fn load(
                  LEFT JOIN asm_data_set_msg_translations mt2 ON mt2.msg_id = g.desc_msg_id
                  LEFT JOIN asm_data_set_valid_values vv ON vv.value_id = g.location_value_id
            ) q ON q.id = i.queue_id
+           {REGION_JOIN}
           WHERE i.instance_id = ?
             -- Same rule as the archive: no queue, no match.
             AND i.queue_id IS NOT NULL
           LIMIT 1",
+        REGION_COLUMNS = regions::region_columns(),
+        REGION_JOIN = regions::region_join("i"),
     )
-    .bind(instance_id)
-    .fetch_optional(live)
-    .await?;
+}
+
+/// Load one match. `viewer` is the signed-in user id, when there is one.
+pub async fn load(
+    live: &SqlitePool,
+    instance_id: i64,
+    viewer: Option<i64>,
+) -> Result<Option<MatchDetail>, sqlx::Error> {
+    if instance_id <= 0 {
+        // `instance_id` only identifies rows when it is non-zero.
+        return Ok(None);
+    }
+
+    let header = sqlx::query(&header_sql())
+        .bind(instance_id)
+        .fetch_optional(live)
+        .await?;
 
     let Some(header) = header else {
         return Ok(None);
@@ -290,6 +309,8 @@ pub async fn load(
         queue_label: header.try_get("queue_label").ok().flatten(),
         queue_location: header.try_get("queue_location").ok().flatten(),
         queue_description: header.try_get("queue_description").ok().flatten(),
+        region_id: header.try_get("region_id").ok().flatten(),
+        region_label: header.try_get("region_label").ok().flatten(),
         game_mode: header.try_get("game_mode").unwrap_or_default(),
         outcome,
         winning_task_force: winning,

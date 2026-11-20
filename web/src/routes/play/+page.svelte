@@ -30,6 +30,10 @@
 			a: 'Staff can clear the stored credential so the next login registers a new password. Ask in Discord — nobody can recover the old one, it is never stored in readable form.'
 		},
 		{
+			q: 'Which region am I playing on?',
+			a: 'Europe by default, on the server in London. If you are in North America, open the game settings and set your preferred region to NA West — missions you queue for then run on that server and you get a much better ping. Nothing else changes: one account, one login, one character and one match history, wherever you play.'
+		},
+		{
 			q: 'Is it free? Are there microtransactions?',
 			a: 'Free. There is nothing to buy, no cash shop and no paid tiers. The server is run by volunteers and the software is open source.'
 		},

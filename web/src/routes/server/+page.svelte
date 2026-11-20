@@ -113,9 +113,10 @@
 	<h1 class="heading mt-3 text-[clamp(2rem,5vw,3.25rem)]">Server status</h1>
 	<p class="mt-4 max-w-2xl text-base leading-relaxed text-dim">
 		Live player count, read straight from the game database, plus the health of the services this
-		website depends on. The server is hosted in London, which also gives players on the US east
-		coast a workable ping. Nothing here is hand-maintained — if the server is down, this page says
-		so.
+		website depends on. One login and one database serve every region — the central server is
+		hosted in London, and missions can also run on the North American server, which each player
+		sets in the game's region settings. Nothing here is hand-maintained — if the server is down,
+		this page says so.
 	</p>
 </header>
 
