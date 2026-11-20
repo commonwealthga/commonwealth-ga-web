@@ -11,10 +11,15 @@ services:
   api:
     # The game server shares this machine; keep the website off its cores.
     cpuset: "0"
-    # Player settings: the control server listens on the host's loopback, so the
-    # container reaches it through the docker bridge gateway. The token is the
-    # control server's admin_token (same value in its control-server.json) and
-    # arrives from a GitHub secret, like every other credential here.
+    # Player settings: the control server binds its settings API to 0.0.0.0 and
+    # the host firewall is what keeps it off the internet, so containers reach it
+    # through the docker bridge gateway — `control.internal` below resolves to
+    # whichever address that is, instead of a hardcoded 172.x. The port has to be
+    # allowed from the bridge for this to work at all; see "Docker containers to
+    # host services" in docs/RUNBOOK.md before debugging the site itself.
+    # The token is the control server's admin_token (same value in its
+    # control-server.json) and arrives from a GitHub secret, like every other
+    # credential here.
     extra_hosts:
       - "control.internal:host-gateway"
     environment:

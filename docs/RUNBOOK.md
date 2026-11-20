@@ -237,6 +237,60 @@ network; `ORIGIN` is the public address, used to reject cross-site form posts. I
 `ORIGIN` does not match the address in the browser, every form post fails with a
 cross-site error — that is the one setting to check after a domain change.
 
+## Docker containers to host services
+
+The firewall on this box is `ufw` (`/etc/ufw/ufw.conf`, `ENABLED=yes`). Traffic
+from a container to a service listening on the *host* arrives on the `input`
+hook — it is not `FORWARD`ed — so `ufw`'s default deny applies to it exactly as
+it does to the public internet. Docker's own `iptables` chains only punch holes
+for *published* container ports (`-p host:container`), not for the reverse
+direction.
+
+So every host port a container has to reach needs an explicit rule. The
+control server's settings API is one of them:
+
+```bash
+sudo ufw status numbered                       # what is allowed today
+sudo ufw allow from 172.16.0.0/12 to any port 19020 proto tcp
+```
+
+`172.16.0.0/12` is Docker's whole default address pool (`172.17.0.0/16` …
+`172.31.0.0/16`). Do not pin this to one subnet: Docker allocates bridge
+subnets in creation order, so after a reboot our project's network can come up
+somewhere new — it moved from `172.18.0.0/16` to `172.20.0.0/16` during the
+2026-11-19 outage, which is how a working rule would have silently stopped
+matching.
+
+### Symptom: the site says the control server is down and it is not
+
+The status panel (`/server`, and `"control_server"` in `/api/players`) reports
+`false`, while on the box:
+
+```bash
+ss -ltnp | grep 19020                                    # 0.0.0.0:19020, game server owns it
+curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:19020  # 405 — the API answers
+docker compose -p commonwealth-ga-web logs --tail 20 api | grep -i control
+#   "control server unreachable — the site will report it as down"  ← logged at boot
+```
+
+The tell is the difference between the two probes: from the host it answers,
+from a container it **times out** (a `DROP`, not `Connection refused` — nothing
+is listening *wrong*, the packets are being discarded), and it does so from
+every docker subnet while another host port on the same address still answers.
+That is a firewall rule, never a restart of the site. The API logs the probe
+target at boot for exactly this reason; the address comes from
+`WEB_CONTROL_API_URL` (repository variable, rendered into the override).
+
+`ufw` rules live in `/etc/ufw/user.rules` and survive reboots. They do not
+survive a rebuilt box, so the rule above belongs in whatever hardens a fresh
+install.
+
+The dashboard is exempt: it runs with `network_mode: host` and talks to
+`127.0.0.1`, which `ufw`'s `before` rules allow before any `deny` applies. That
+is also why the control server binds `0.0.0.0` (its `settings_api_bind`)
+without being reachable from outside — `ufw` is what keeps it off the internet,
+so never disable it without also binding that API to `127.0.0.1`.
+
 ## The dashboard
 
 `~/dashboard` runs compose project `dashboard` (container `ga-dashboard`, port

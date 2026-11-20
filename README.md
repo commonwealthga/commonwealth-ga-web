@@ -187,6 +187,13 @@ without them the page renders read-only rather than failing. In production they
 come from the `WEB_CONTROL_API_URL` repository variable and the
 `WEB_CONTROL_API_TOKEN` secret, rendered into the override at deploy time.
 
+`control.internal` is added to the `api` container as `host-gateway`, so it
+follows Docker's bridge address instead of pinning one. The container reaching
+that port is a *separate* permission from the public firewall: the host must
+allow it from the bridge, or `/api/status` still works while the panel reports
+the control server as unreachable — see "Docker containers to host services" in
+`docs/RUNBOOK.md`.
+
 ### Repository secrets
 
 Set with `gh secret set <name>`; the deploy job reads them and renders the

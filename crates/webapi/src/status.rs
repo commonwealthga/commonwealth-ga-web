@@ -54,6 +54,26 @@ impl Status {
     }
 }
 
+/// How long a control-server probe may take. Bounded so a wedged host cannot
+/// hold the status tick; a live hop over the bridge answers in single-digit
+/// milliseconds.
+const CONTROL_PROBE_TIMEOUT: Duration = Duration::from_millis(750);
+
+/// Whether `host:port` accepts a TCP connection.
+///
+/// Shared by the status endpoints and the boot-time probe in `main`, so what the
+/// start-up log says and what the status panel shows cannot disagree. Note that
+/// a *timeout* here is what a container-to-host port blocked by the host
+/// firewall looks like — indistinguishable from a dead server from in here,
+/// which is why the boot probe names the address it tried.
+pub async fn control_reachable(addr: &str) -> bool {
+    let attempt = tokio::net::TcpStream::connect(addr);
+    matches!(
+        tokio::time::timeout(CONTROL_PROBE_TIMEOUT, attempt).await,
+        Ok(Ok(_))
+    )
+}
+
 /// The one place the wording lives. Singular on exactly one player.
 pub fn format_status(players: u32) -> String {
     if players == 1 {
@@ -189,11 +209,7 @@ impl StatusService {
     /// completes or does not. Bounded so a wedged host cannot hold the tick.
     async fn control_server_up(&self) -> Option<bool> {
         let addr = self.control_addr.as_ref()?;
-        let attempt = tokio::net::TcpStream::connect(addr);
-        Some(matches!(
-            tokio::time::timeout(Duration::from_millis(750), attempt).await,
-            Ok(Ok(_))
-        ))
+        Some(control_reachable(addr).await)
     }
 
     fn override_text(&self) -> Option<String> {
@@ -220,5 +236,21 @@ mod tests {
         let payload = StatusPayload::unavailable();
         assert!(!payload.ok);
         assert!(payload.players.is_none());
+    }
+
+    #[tokio::test]
+    async fn probe_sees_a_listening_socket() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        assert!(control_reachable(&addr).await);
+    }
+
+    #[tokio::test]
+    async fn probe_reports_nothing_at_a_closed_port() {
+        // Bind then release, so the port exists but nobody accepts on it.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+        assert!(!control_reachable(&addr).await);
     }
 }

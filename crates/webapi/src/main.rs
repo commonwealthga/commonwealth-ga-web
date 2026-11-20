@@ -98,6 +98,25 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!(file = %path.display(), "status override file (absent until created)");
     }
 
+    // Probed once at boot, like the databases above: a route the containers
+    // cannot take to the control server then says so in the log from the first
+    // second, instead of only on the status panel. The usual cause is not a
+    // dead server but the host firewall dropping the port for bridge traffic —
+    // a container reaching a host-bound port is an inbound packet like any
+    // other, and a timeout looks identical to "down" from in here.
+    if let Some(addr) = cfg.control_addr() {
+        if webapi::status::control_reachable(&addr).await {
+            tracing::info!(addr = %addr, "control server reachable");
+        } else {
+            tracing::warn!(
+                addr = %addr,
+                "control server unreachable — the site will report it as down. \
+                 Check the host firewall allows this port from the docker bridge \
+                 (see RUNBOOK: docker containers to host services)."
+            );
+        }
+    }
+
     let state = AppState::with_snapshot(cfg.clone(), live_pool, snapshot, site_pool);
     spawn_status_ticker(Arc::clone(&state));
     warm_caches(Arc::clone(&state));

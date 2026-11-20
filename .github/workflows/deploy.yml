@@ -310,3 +310,24 @@ jobs:
           echo "::error::/api/status did not come up after deploy — roll back by re-running with deploy=previous"
           ssh gadeploy 'docker logs --tail 50 $(docker ps -q -f name=commonwealth-ga-web-web-1) || true'
           exit 1
+
+      # /api/status answering says nothing about the control server: the api
+      # container reaches that host port over the docker bridge, which the host
+      # firewall gates separately from the public internet. A port it drops and
+      # a server that is not running look identical from inside the container,
+      # so report which one this deploy found instead of leaving it to the
+      # status panel days later.
+      - name: Control server reachability
+        if: ${{ inputs.start }}
+        run: |
+          set -euo pipefail
+          BODY=$(ssh gadeploy 'curl -sk --max-time 10 https://127.0.0.1/api/players')
+          echo "players payload: $BODY"
+          case "$BODY" in
+            *'"control_server":true'*)
+              echo "Control server reachable from the api container." ;;
+            *'"control_server":null'*)
+              echo "::warning::WEB_CONTROL_API_URL is unset — the settings page is read-only, and the status panel cannot say whether the control server is up." ;;
+            *)
+              echo "::warning::The api container cannot reach the control server at WEB_CONTROL_API_URL, so the site will show it as UNREACHABLE. The usual cause is the host firewall not allowing that port from the docker bridge — see 'Docker containers to host services' in docs/RUNBOOK.md." ;;
+          esac
