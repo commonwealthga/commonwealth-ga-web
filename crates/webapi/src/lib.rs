@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod agents;
 pub mod auth;
+pub mod calendar;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod matches;
 pub mod mmr;
 pub mod news;
 pub mod regions;
+pub mod reports;
 pub mod routes;
 pub mod settings;
 pub mod sitemap;
@@ -40,6 +42,7 @@ use crate::config::Config;
 use crate::history::HistoryService;
 use crate::matches::MatchService;
 use crate::regions::RegionService;
+use crate::reports::ReportService;
 use crate::snapshot::StatsSource;
 use crate::status::StatusService;
 
@@ -60,6 +63,8 @@ pub struct AppState {
     /// The regions the site offers games in, for the archive's filter and the
     /// copy that lists them.
     pub regions: RegionService,
+    /// PvP session reports, computed on demand from the snapshot.
+    pub reports: ReportService,
     /// Failed sign-in attempts, per address.
     pub limiter: AttemptLimiter,
     /// Live game DB — read-only, and only for the player count.
@@ -150,6 +155,7 @@ impl AppState {
         let matches = MatchService::new(stats.clone(), cfg.match_ttl);
         let history = HistoryService::new(stats.clone(), cfg.history_ttl);
         let regions = RegionService::new(stats.clone(), cfg.regions_ttl);
+        let reports = ReportService::new(stats.clone(), cfg.reports_ttl);
         Arc::new(Self {
             cfg,
             status,
@@ -157,6 +163,7 @@ impl AppState {
             activity,
             history,
             regions,
+            reports,
             limiter: AttemptLimiter::default(),
             live_pool,
             stats,

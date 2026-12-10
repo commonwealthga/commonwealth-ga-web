@@ -33,6 +33,7 @@ pub mod history;
 pub mod matches;
 pub mod news;
 pub mod pages;
+pub mod reports;
 pub mod settings;
 pub mod status;
 
@@ -91,6 +92,9 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/regions", get(matches::regions))
         // One match in full: scoreboard, and the PvP rating context.
         .route("/matches/{instance_id}", get(matches::detail))
+        // PvP session reports: the index of nights, and one night in full.
+        .route("/pvp-reports", get(reports::index))
+        .route("/pvp-reports/{date}", get(reports::report))
         // Public agent directory, profiles, rating history and leaderboards.
         .route("/agents", get(agents::directory))
         .route("/agents/{user_id}", get(agents::profile))

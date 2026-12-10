@@ -21,11 +21,14 @@ pub const NAMESPACE: &str = "http://www.sitemaps.org/schemas/sitemap/0.9";
 /// their entries are listed below individually.
 pub const SERVER_RENDERED: [&str; 3] = ["/news", "/guides", "/builds"];
 
-pub const STATIC_PAGES: [(&str, &str, &str); 12] = [
+pub const STATIC_PAGES: [(&str, &str, &str); 13] = [
     ("/", "1.0", "daily"),
     ("/play", "0.9", "weekly"),
     ("/server", "0.9", "daily"),
     ("/missions", "0.8", "daily"),
+    // A new report is worth a crawl of its own; the per-night pages are not
+    // listed because there is one per PvP evening and they are linked from here.
+    ("/pvp-reports", "0.7", "daily"),
     ("/guides", "0.8", "daily"),
     ("/builds", "0.8", "daily"),
     ("/news", "0.8", "daily"),

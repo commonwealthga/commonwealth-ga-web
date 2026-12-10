@@ -13,6 +13,7 @@
 		{ href: '/roadmap', label: 'Roadmap' },
 		{ href: '/community', label: 'Community' },
 		{ href: '/events', label: 'Events' },
+		{ href: '/pvp-reports', label: 'PvP reports' },
 		{ href: '/agents', label: 'Agents' },
 		{ href: '/missions', label: 'Missions' },
 		// Two entries, because they are two things a visitor looks for; each page

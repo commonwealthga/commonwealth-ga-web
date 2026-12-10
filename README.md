@@ -161,6 +161,8 @@ read-only, hence the writable default.
 | `/api/agents/{user_id}/matches?kind=&region=&page=` | That agent's matches (`kind` = `all`, `pvp`, `pve`, optionally one region) |
 | `/api/agents/{user_id}/history?class=&days=` | Rating over time for one class (or all) |
 | `/api/leaderboard?class=&page=` | Current standings for a class |
+| `/api/pvp-reports` | Every PvP night that has a report, newest first: matches, players, kills, healing and the night's top killer |
+| `/api/pvp-reports/{date}` | One UTC day of PvP play in full (`YYYY-MM-DD`): totals, leaderboards overall and per class, every player, the support tables built from device stats, team records and duos, and the night's highlights |
 | `/api/me/settings` | Your toggles (`GET`) and changes to them (`POST`), relayed to the control server |
 | `/api/me/settings/dlc` | Mark a DLC map pack installed/uninstalled (`POST`) |
 | `/db-export/<token>` | Redacted database download for third parties (the cards registry). Disabled unless `WEB_DB_EXPORT_TOKEN` is set |

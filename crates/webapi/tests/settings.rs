@@ -113,6 +113,7 @@ impl Harness {
             match_ttl: Duration::from_secs(0),
             history_ttl: Duration::from_secs(0),
             regions_ttl: Duration::from_secs(0),
+            reports_ttl: std::time::Duration::from_secs(300),
             status_override: None,
             control_api_url: control_url,
             control_api_token: Some("test-token".to_string()),

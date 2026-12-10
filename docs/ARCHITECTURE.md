@@ -95,6 +95,48 @@ The page itself (`web/src/routes/missions/[id]`) renders on the client: which
 layout applies is only knowable from the database at request time, and fetching
 that in the browser keeps the shell identical for every match.
 
+### PvP reports: one night, computed on demand
+
+`/pvp-reports` lists every PvP night and `/pvp-reports/{date}` opens one. The
+report is ported from the GA cards registry's `merc_report.py` (Jeronix) once
+that site retires, minus the parts that were specific to it — card drops,
+achievements, the exported HTML file — and served as one JSON document the page
+renders.
+
+Nothing is stored: there is no report table, no nightly job and no generated
+file. `crates/webapi/src/reports.rs` computes a night from the snapshot on
+request (a handful of queries over one day of matches) and caches the result for
+`WEB_REPORTS_TTL_SECS`, so a shared link is one computation per window and a
+snapshot refresh is enough to change the numbers.
+
+Three rules in that module move every number on the page, so they are worth
+knowing before changing it:
+
+- **Stints are summed, not longest-only.** A reconnect is one player playing one
+  match, so two stat rows for the same (match, player, character) are one
+  performance. Keeping the longest lost 24.2M damage across the archive.
+- **A match has to look like one**: at least two distinct players (ghost rows do
+  not count) and at least one kill. Outcome alone misses PvP instances with a
+  NULL outcome, which carry no stat rows at all.
+- **Which queues count** is `match_detail::PVP_QUEUES` — the same list the
+  archive's PvP filter uses, so the two cannot disagree about what a PvP match
+  is.
+
+The support sections (medics of the night, deadliest loadouts, weapon meta,
+support saves, boost drama, the biggest Neutralize Wave and save) come from
+`ga_match_device_stats` and `ga_match_events` (`CLEANSE`, `SAVIOR`,
+`BOOST_OVERWRITE`). Device recording began server-side in August 2026, so older
+nights simply omit those sections — the report says nothing about gear rather
+than rendering an empty panel that reads as "nobody healed".
+
+Queues are reported the way the game names them, not by a list kept here: a
+night carries the queues it actually hosted (`ga_queues.name_msg_id` translated
+through `asm_data_set_msg_translations`), so renaming or adding a queue needs no
+website change. The index filters on the same codes (`?queue=merc`), and its
+per-(night, queue) aggregates mean a filtered list counts only that queue's
+matches rather than re-reporting the whole evening. Class and device icons are
+the client's own art under `web/static/ga-icons/` — see the README there.
+
 ### Regions: where a mission ran
 
 Games can run in more than one region. Nothing in the archive records that

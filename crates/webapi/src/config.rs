@@ -39,6 +39,10 @@ pub struct Config {
     /// How long the list of game regions may be reused. It changes when an
     /// operator adds or retires a node, which is a rare, deliberate edit.
     pub regions_ttl: Duration,
+    /// How long a computed PvP report may be reused. A report walks every stat
+    /// row of a night and the device/event tables on top, and the snapshot
+    /// behind it only changes every few minutes.
+    pub reports_ttl: Duration,
     /// Optional text that replaces the status line entirely (maintenance
     /// notices). Read fresh on every request; absent/empty means no override.
     pub status_override: Option<PathBuf>,
@@ -100,6 +104,7 @@ impl Config {
             match_ttl: env_duration("WEB_MATCH_TTL_SECS", 30),
             history_ttl: env_duration("WEB_HISTORY_TTL_SECS", 3600),
             regions_ttl: env_duration("WEB_REGIONS_TTL_SECS", 300),
+            reports_ttl: env_duration("WEB_REPORTS_TTL_SECS", 300),
             control_api_url: env_opt("WEB_CONTROL_API_URL"),
             control_api_token: env_opt("WEB_CONTROL_API_TOKEN"),
             db_export_token: env_opt("WEB_DB_EXPORT_TOKEN"),

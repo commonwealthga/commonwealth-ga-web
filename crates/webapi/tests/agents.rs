@@ -200,6 +200,7 @@ impl Harness {
                 match_ttl: std::time::Duration::from_secs(0),
                 history_ttl: std::time::Duration::from_secs(0),
                 regions_ttl: std::time::Duration::from_secs(0),
+                reports_ttl: std::time::Duration::from_secs(300),
                 status_override: None,
                 control_api_url: None,
                 control_api_token: None,
