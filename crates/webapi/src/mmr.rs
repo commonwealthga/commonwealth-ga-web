@@ -1,11 +1,24 @@
 //! Ratings, in one place.
 //!
-//! The control server feeds one of two history tables depending on the engine
-//! it is running (`cs_settings.active_mmr_engine`): the win/loss engine writes
-//! `ga_wl_mmr_history`, the older performance engine writes `ga_mmr_history`.
-//! They use different scales and the win/loss table has no `games_after`
+//! The control server folds every concluded rated match into three history
+//! tables and tells the site which one to read through
+//! `cs_settings.active_mmr_engine` (registered on the control server as the
+//! `set-mmr-engine` admin command):
+//!
+//! * `wl`   — win/loss Elo                       -> `ga_wl_mmr_history`
+//! * `perf` — performance-adjusted Elo           -> `ga_mmr_history`
+//! * `team` — team-awarded Elo (one delta per side) -> `ga_team_mmr_history`
+//!
+//! They use different scales and only the performance table has a `games_after`
 //! column, so every read has to know which one is live — reading the wrong one
-//! produces a plausible-looking but wrong number.
+//! produces a plausible-looking but wrong number. The engine is read from the
+//! database on every request rather than fixed here: switching it on the server
+//! is supposed to change the site, without a deploy.
+//!
+//! Which matches are rated is the server's decision too (`ga_queues.is_rated`),
+//! and it changes: organised 1v1 games are not rated today. So this module never
+//! decides that itself — a match carries ratings only if the live engine
+//! recorded rows for it (see [`pre_match`]).
 //!
 //! Everything that shows a rating goes through here: match detail, a player's
 //! career, an agent's profile, and the leaderboards, so they can never disagree.
@@ -24,6 +37,9 @@ pub const STARTING_RATING: f64 = 1000.0;
 pub enum Engine {
     WinLoss,
     Performance,
+    /// Team-awarded Elo: every member of a side moves by the same number of
+    /// points. Same row shape as the win/loss table, its own history.
+    Team,
 }
 
 impl Engine {
@@ -32,6 +48,7 @@ impl Engine {
             // The live table has no games_after; see `games_expr`.
             Engine::WinLoss => "ga_wl_mmr_history",
             Engine::Performance => "ga_mmr_history",
+            Engine::Team => "ga_team_mmr_history",
         }
     }
 
@@ -39,31 +56,38 @@ impl Engine {
         match self {
             Engine::WinLoss => "wl",
             Engine::Performance => "perf",
+            Engine::Team => "team",
         }
     }
 
     fn from_code(code: Option<&str>) -> Engine {
         match code {
             Some("perf") => Engine::Performance,
+            Some("team") => Engine::Team,
+            // Unknown ids behave like the control server's own default, so a
+            // newer game server never leaves the site reading nothing.
             _ => Engine::WinLoss,
         }
     }
 
-    /// `games_after` exists only on the performance table. On the win/loss
-    /// engine a class's game count is the number of rows it has.
+    /// `games_after` exists only on the performance table. On the other two a
+    /// class's game count is the number of rows it has.
     fn games_expr(self) -> &'static str {
         match self {
-            Engine::WinLoss => "COUNT(*) OVER (PARTITION BY user_id, class_name)",
             Engine::Performance => "games_after",
+            Engine::WinLoss | Engine::Team => "COUNT(*) OVER (PARTITION BY user_id, class_name)",
         }
     }
 }
 
 /// Which engine is live, and therefore which table to read.
 ///
-/// Unknown or unreadable settings fall back to the win/loss engine, which is
-/// what the server runs today, and the caller keeps working if the table is
-/// missing (a snapshot from an older build simply yields no ratings).
+/// Asked of the database on every call, so an operator switching the engine on
+/// the control server is reflected here without a deploy (as soon as the
+/// snapshot the site reads catches up). Unknown or unreadable settings fall back
+/// to the win/loss engine, matching the control server's own default, and the
+/// caller keeps working if the table is missing (a snapshot from an older build
+/// simply yields no ratings).
 pub async fn engine(live: &SqlitePool) -> Engine {
     let code: Option<String> =
         sqlx::query("SELECT value FROM cs_settings WHERE key = 'active_mmr_engine'")
@@ -317,23 +341,43 @@ pub async fn series_for_user(
         .collect()
 }
 
+/// Pre-match ratings for one match, and whether the live engine rated it.
+pub struct PreMatch {
+    /// Which engine the numbers came from.
+    pub engine: Engine,
+    /// False when the live engine recorded nothing for this match: the queue it
+    /// was spawned from does not feed the rating chain (or the match was
+    /// skipped). The site then shows no rating context at all, rather than
+    /// borrowing an earlier match's number — a borrowed rating would make an
+    /// unrated match look as though it had moved one.
+    pub rated: bool,
+    /// `user_id -> (rating before, rating after, class)`. Only filled when
+    /// `rated`; a participant the engine recorded nothing for still gets the
+    /// fallback chain, since one-sided teams are skipped by the engine but do
+    /// appear on the scoreboard.
+    pub ratings: std::collections::HashMap<i64, (f64, Option<f64>, String)>,
+}
+
 /// Ratings for one match's participants, with the previous site's fallback
 /// chain: this match's own `mmr_before`, else the most recent earlier rating
 /// for the player's main class, else the engine's starting rating.
+///
+/// Whether the match was rated at all is answered by the engine's own rows, not
+/// by a list of queues the site would have to keep in step with the server: the
+/// only match that carries ratings is one the engine actually wrote.
 pub async fn pre_match(
     live: &SqlitePool,
     instance_id: i64,
     players: &[(i64, Option<String>)],
     started_at: i64,
-) -> (
-    Engine,
-    std::collections::HashMap<i64, (f64, Option<f64>, String)>,
-) {
-    use std::collections::HashMap;
-
+) -> PreMatch {
     let engine = engine(live).await;
     let table = engine.table();
-    let mut out: HashMap<i64, (f64, Option<f64>, String)> = HashMap::new();
+    let mut out = PreMatch {
+        engine,
+        rated: false,
+        ratings: std::collections::HashMap::new(),
+    };
 
     let direct = sqlx::query(&format!(
         "SELECT user_id, class_name, mmr_before, mmr_after FROM {table} WHERE instance_id = ?"
@@ -342,20 +386,33 @@ pub async fn pre_match(
     .fetch_all(live)
     .await;
 
-    if let Ok(rows) = &direct {
-        for row in rows {
-            let user_id: i64 = row.try_get("user_id").unwrap_or(0);
-            let class: Option<String> = row.try_get("class_name").ok();
-            let before: Option<f64> = row.try_get("mmr_before").ok();
-            let after: Option<f64> = row.try_get("mmr_after").ok();
-            if let (Some(before), Some(class)) = (before, class) {
-                out.insert(user_id, (round1(before), after.map(round1), class));
-            }
+    let Ok(rows) = direct else {
+        // No table, no ratings. An unreadable table is not an error the page
+        // should surface.
+        return out;
+    };
+
+    for row in rows {
+        let user_id: i64 = row.try_get("user_id").unwrap_or(0);
+        let class: Option<String> = row.try_get("class_name").ok();
+        let before: Option<f64> = row.try_get("mmr_before").ok();
+        let after: Option<f64> = row.try_get("mmr_after").ok();
+        if let (Some(before), Some(class)) = (before, class) {
+            out.ratings
+                .insert(user_id, (round1(before), after.map(round1), class));
         }
     }
 
+    // Nothing written for this match: it was not rated. Stop here — the
+    // fallback below would happily report each player's last rating as if this
+    // match had moved it.
+    if out.ratings.is_empty() {
+        return out;
+    }
+    out.rated = true;
+
     for (user_id, class) in players {
-        if out.contains_key(user_id) {
+        if out.ratings.contains_key(user_id) {
             continue;
         }
         let Some(class) = class.as_deref() else {
@@ -375,13 +432,15 @@ pub async fn pre_match(
         if let Ok(Some(row)) = fallback
             && let Ok(Some(value)) = row.try_get::<Option<f64>, _>("mmr_after")
         {
-            out.insert(*user_id, (round1(value), None, class.to_string()));
+            out.ratings
+                .insert(*user_id, (round1(value), None, class.to_string()));
             continue;
         }
-        out.insert(*user_id, (STARTING_RATING, None, class.to_string()));
+        out.ratings
+            .insert(*user_id, (STARTING_RATING, None, class.to_string()));
     }
 
-    (engine, out)
+    out
 }
 
 pub fn round1(value: f64) -> f64 {
@@ -402,9 +461,28 @@ mod tests {
     fn the_engine_code_selects_the_matching_table() {
         assert_eq!(Engine::from_code(Some("wl")).table(), "ga_wl_mmr_history");
         assert_eq!(Engine::from_code(Some("perf")).table(), "ga_mmr_history");
-        // Unknown or absent settings behave like the live deployment.
+        assert_eq!(
+            Engine::from_code(Some("team")).table(),
+            "ga_team_mmr_history"
+        );
+        assert_eq!(Engine::from_code(Some("team")).code(), "team");
+        // Unknown or absent settings behave like the control server's default.
         assert_eq!(Engine::from_code(None).table(), "ga_wl_mmr_history");
         assert_eq!(Engine::from_code(Some("nonsense")).code(), "wl");
+    }
+
+    #[test]
+    fn only_the_performance_table_counts_games_itself() {
+        // `games_after` is the one column the other two tables do not have;
+        // asking them for it would silently return no ratings at all.
+        assert_eq!(Engine::Performance.games_expr(), "games_after");
+        for engine in [Engine::WinLoss, Engine::Team] {
+            assert_eq!(
+                engine.games_expr(),
+                "COUNT(*) OVER (PARTITION BY user_id, class_name)",
+                "{engine:?} has no games_after column"
+            );
+        }
     }
 
     #[test]

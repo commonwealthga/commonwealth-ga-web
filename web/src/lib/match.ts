@@ -1,9 +1,11 @@
 /**
  * Shapes returned by `/api/matches/{instance_id}`.
  *
- * One payload, two layouts: `kind` decides which. PvP carries rating context
- * (MMR per player, team balance) that PvE matches do not have, and PvE carries
- * the mission detail that a match with no rating does not need to hide behind.
+ * One payload, two layouts: `kind` decides which. PvE carries the mission
+ * detail. A PvP match carries rating context (MMR per player, team balance) only
+ * when the live rating engine actually rated it — which queues do is the game
+ * server's configuration, so `mmr_engine` being null is how the page learns a
+ * match did not feed the rating chain.
  */
 
 export type MatchKind = 'pvp' | 'pve';
@@ -26,6 +28,7 @@ export interface Participant {
 	player: string;
 	task_force: number | null;
 	classes: string[];
+	/** Pre-match rating; null on a match the rating engine did not rate. */
 	mmr: number | null;
 	/** What the match did to that rating; null when the engine recorded none. */
 	mmr_delta: number | null;
@@ -87,6 +90,7 @@ export interface MatchDetail {
 	teams: TeamSummary[];
 	participants: Participant[];
 	balance: Balance | null;
+	/** Which rating engine rated this match; null when it was not rated. */
 	mmr_engine: string | null;
 	viewer: Viewer | null;
 }

@@ -4,14 +4,17 @@
 	 * One match, in full.
 	 *
 	 * PvE and PvP get different layouts because they answer different questions:
-	 * a mission is "who did what", a rated match is "who won and did it mean
-	 * anything". The server decides which one (`kind`); this page renders it.
+	 * a mission is "who did what", a duel is "who won and did it mean anything".
+	 * The API decides which one (`kind`), and whether the rating context belongs
+	 * at all: a PvP match the server does not rate has no MMR to show (`mmr_engine`
+	 * is null), and this page says so instead of leaving the reader guessing.
 	 */
 	import { page } from '$app/stores';
 	import Panel from '$lib/components/Panel.svelte';
 	import PveScoreboard from '$lib/components/PveScoreboard.svelte';
 	import PvpScoreboard from '$lib/components/PvpScoreboard.svelte';
 	import { fetchMatchDetail, type MatchDetail } from '$lib/match';
+	import { engineLabel } from '$lib/mmr';
 	import { formatDateTime, formatDayYear } from '$lib/time';
 
 	const instanceId = $derived($page.params.id ?? '');
@@ -137,10 +140,14 @@
 
 		<div class="mt-5 border-l-2 border-ember/60 pl-3">
 			<p class="heading text-lg tracking-[0.06em] text-ink">{outcomeLabel(detail)}</p>
-			{#if detail.kind === 'pvp' && detail.balance}
-				<p class="label mt-1 text-faint">
-					rated on the {detail.mmr_engine === 'perf' ? 'performance' : 'win/loss'} engine
-				</p>
+			{#if detail.kind === 'pvp'}
+				{#if detail.mmr_engine}
+					<p class="label mt-1 text-faint">rated on the {engineLabel(detail.mmr_engine)}</p>
+				{:else}
+					<p class="label mt-1 text-faint">
+						not a rated match — the server does not rate this queue
+					</p>
+				{/if}
 			{/if}
 		</div>
 	</header>

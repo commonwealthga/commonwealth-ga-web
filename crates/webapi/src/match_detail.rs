@@ -6,9 +6,17 @@
 //!
 //! * **PvE** (every queue except the PvP ones): who was there, what they did,
 //!   which side they were on. The map and the mission are the interesting part.
-//! * **PvP** (`merc`, `1v1`): the same rows plus pre-match MMR, a winner/loser
-//!   split and the team balance that the rating engine actually saw — the
-//!   numbers that decide whether a win meant anything.
+//! * **PvP** (`merc`, `1v1`): the same rows, split into winners and losers. When
+//!   the live rating engine actually rated the match, the pre-match MMR, the
+//!   deltas and the team balance are added — the numbers that decide whether a
+//!   win meant anything.
+//!
+//! Which queues are PvP decides the layout, and is the site's business. Which
+//! matches are *rated* is the game server's, changes with its configuration, and
+//! is therefore never assumed here: a match shows ratings only when the engine
+//! wrote rows for it (`mmr::pre_match`). An organised 1v1, which the server does
+//! not rate, gets the PvP layout with no rating context — not another match's
+//! number.
 //!
 //! A player can have several rows in one match (class swap, team switch), so
 //! rows are grouped per user: numeric stats are summed, the side and class are
@@ -20,7 +28,10 @@ use sqlx::{Row, SqlitePool};
 
 use crate::regions;
 
-/// Queues that are player-versus-player. Everything else is PvE.
+/// Queues that are player-versus-player, and so get the PvP layout. Everything
+/// else is PvE. This is a display decision only: whether a match was *rated* is
+/// the game server's call (`ga_queues.is_rated`) and is read off the rating
+/// engine's own history instead of guessed from this list.
 pub const PVP_QUEUES: [&str; 3] = ["merc", "1v1", "beta_pvp"];
 
 /// `ga_characters.profile_id` -> class name (`src/GameServer/Constants/GameTypes.h`).
@@ -76,8 +87,10 @@ pub struct MatchDetail {
     pub duration_seconds: Option<i64>,
     pub teams: Vec<TeamSummary>,
     pub participants: Vec<Participant>,
-    /// Only for PvP with a recorded winner; `None` otherwise.
+    /// Only for a PvP match the rating engine rated that has a recorded
+    /// winner; `None` otherwise.
     pub balance: Option<Balance>,
+    /// The engine that rated this match; `None` when it was not rated.
     pub mmr_engine: Option<String>,
     /// Set when the request carried a session: who is looking, and how they did.
     pub viewer: Option<Viewer>,
@@ -104,7 +117,7 @@ pub struct Participant {
     pub task_force: Option<i64>,
     /// Every class played, most-played first.
     pub classes: Vec<String>,
-    /// Pre-match rating for a PvP match.
+    /// Pre-match rating, on a PvP match the engine rated.
     pub mmr: Option<f64>,
     /// What this match did to that rating; `None` when the engine recorded none
     /// (a player who was rated by fallback only, for instance).
@@ -261,19 +274,23 @@ pub async fn load(
             .iter()
             .map(|p| (p.user_id, p.classes.first().cloned()))
             .collect();
-        let (engine, ratings) = crate::mmr::pre_match(
+        let pre = crate::mmr::pre_match(
             live,
             instance_id,
             &players,
             header.try_get("started_at").unwrap_or(0),
         )
         .await;
-        mmr_engine = Some(engine.code().to_string());
-        for participant in &mut participants {
-            if let Some((before, after, class)) = ratings.get(&participant.user_id) {
-                participant.mmr = Some(*before);
-                participant.mmr_delta = after.map(|after| crate::mmr::round1(after - before));
-                participant.mmr_class = Some(class.clone());
+        // The engine's own rows decide whether this match carried a rating:
+        // the queue it came from may stop being rated without this page knowing.
+        if pre.rated {
+            mmr_engine = Some(pre.engine.code().to_string());
+            for participant in &mut participants {
+                if let Some((before, after, class)) = pre.ratings.get(&participant.user_id) {
+                    participant.mmr = Some(*before);
+                    participant.mmr_delta = after.map(|after| crate::mmr::round1(after - before));
+                    participant.mmr_class = Some(class.clone());
+                }
             }
         }
     }

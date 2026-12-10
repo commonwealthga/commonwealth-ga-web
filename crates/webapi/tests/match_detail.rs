@@ -32,6 +32,13 @@ impl Harness {
     }
 
     async fn build(&self) -> (Router, PathBuf) {
+        self.build_with(&[]).await
+    }
+
+    /// The same fixture, with `statements` run against the live database before
+    /// it is reopened read-only — how a test varies the rating engine and the
+    /// rows it wrote.
+    async fn build_with(&self, statements: &[&str]) -> (Router, PathBuf) {
         let live_path = self.path("server.db");
         let live = db::open_read_write(&live_path, 2).await.expect("live db");
 
@@ -58,6 +65,8 @@ impl Harness {
             "CREATE TABLE asm_data_set_valid_values (value_id INTEGER, text_msg_translated TEXT)",
             "CREATE TABLE ga_wl_mmr_history (user_id INTEGER, class_name TEXT, instance_id INTEGER,
                                               played_at INTEGER, mmr_before REAL, mmr_after REAL)",
+            "CREATE TABLE ga_team_mmr_history (user_id INTEGER, class_name TEXT, instance_id INTEGER,
+                                                played_at INTEGER, mmr_before REAL, mmr_after REAL)",
             "CREATE TABLE cs_settings (key TEXT PRIMARY KEY, value TEXT)",
             "CREATE TABLE ga_sites (id INTEGER PRIMARY KEY, name_msg_id INTEGER NOT NULL DEFAULT 0,
                                     label TEXT NOT NULL DEFAULT '',
@@ -243,6 +252,13 @@ impl Harness {
         .await
         .expect("mmr");
 
+        for statement in statements {
+            sqlx::query(statement)
+                .execute(&live)
+                .await
+                .unwrap_or_else(|error| panic!("{statement}: {error}"));
+        }
+
         live.close().await;
         let pool = db::open_read_only(&live_path, 2).await.expect("reopen");
 
@@ -356,6 +372,68 @@ async fn a_pvp_match_splits_sides_and_carries_the_ratings() {
     assert_eq!(balance["lt_avg"], 1120.0);
     assert_eq!(balance["delta"], -80.0);
     assert!(balance["wt_prob"].as_f64().expect("prob") < 50.0);
+}
+
+#[tokio::test]
+async fn the_live_engine_decides_which_ratings_a_match_shows() {
+    let harness = Harness::new();
+    let (router, _) = harness
+        .build_with(&[
+            // The operator pointed the control server at the team engine, which
+            // keeps its own history: the same match must now be read from there
+            // rather than from the win/loss rows the fixture also holds.
+            "UPDATE cs_settings SET value = 'team' WHERE key = 'active_mmr_engine'",
+            "INSERT INTO ga_team_mmr_history VALUES (7, 'Assault', 1002, 1700001000, 1200.0, 1232.0)",
+            "INSERT INTO ga_team_mmr_history VALUES (8, 'Medic', 1002, 1700001000, 1200.0, 1168.0)",
+        ])
+        .await;
+
+    let (status, body) = get(&router, "/api/matches/1002").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["mmr_engine"], "team");
+
+    let players = body["participants"].as_array().expect("participants");
+    let winner = players
+        .iter()
+        .find(|p| p["player"] == "Seven")
+        .expect("Seven");
+    let loser = players
+        .iter()
+        .find(|p| p["player"] == "Eight")
+        .expect("Eight");
+    // Team engine: one delta per side, so both winners move by the same number
+    // whatever their own rating was — and the win/loss numbers are gone.
+    assert_eq!(winner["mmr"], 1200.0);
+    assert_eq!(winner["mmr_delta"], 32.0);
+    assert_eq!(loser["mmr"], 1200.0);
+    assert_eq!(loser["mmr_delta"], -32.0);
+    assert_eq!(body["balance"]["wt_avg"], 1200.0);
+}
+
+#[tokio::test]
+async fn a_match_the_engine_did_not_rate_carries_no_rating_context() {
+    let harness = Harness::new();
+    let (router, _) = harness
+        .build_with(&[
+            // The server no longer rates this queue (organised 1v1 games are
+            // hand-picked and lopsided), so the engine wrote nothing for it.
+            "DELETE FROM ga_wl_mmr_history WHERE instance_id = 1002",
+            // An older rating is on record: it must not be borrowed as if this
+            // match had moved it.
+            "INSERT INTO ga_wl_mmr_history VALUES (7, 'Assault', 999, 1699999000, 1000.0, 1010.0)",
+        ])
+        .await;
+
+    let (status, body) = get(&router, "/api/matches/1002").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["kind"], "pvp", "the layout is still PvP");
+    assert_eq!(body["mmr_engine"], Value::Null, "no engine rated it");
+    assert_eq!(body["balance"], Value::Null);
+    for participant in body["participants"].as_array().expect("participants") {
+        let name = &participant["player"];
+        assert_eq!(participant["mmr"], Value::Null, "{name} carries no rating");
+        assert_eq!(participant["mmr_delta"], Value::Null, "{name}");
+    }
 }
 
 #[tokio::test]

@@ -10,6 +10,7 @@
 	 * that moves 60 points is the interesting thing, and pinning it to zero
 	 * would flatten every match into one line.
 	 */
+	import { engineLabel } from '$lib/mmr';
 	import { formatDateTime, formatDay, formatDayYear } from '$lib/time';
 
 	const RANGES = [
@@ -221,9 +222,6 @@
 		const to = xAt(Math.max(dragStart, dragEnd));
 		return { x: from, width: Math.max(1, to - from) };
 	});
-
-	const engineLabel = (code: string | null) =>
-		code === 'perf' ? 'performance engine' : 'win/loss engine';
 </script>
 
 <div class="panel-ticks border border-line/90 bg-panel/40">

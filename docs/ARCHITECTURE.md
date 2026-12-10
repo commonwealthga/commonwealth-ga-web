@@ -76,11 +76,20 @@ Every open tab costs one subscriber, not one query.
 ### Match detail: one endpoint, two layouts
 
 `/api/matches/{instance_id}` decides the shape and the frontend follows it:
-the PvP queues (`merc`, `1v1`) get a rated scoreboard — winner/loser split,
-pre-match MMR per player, team balance, per-class matchups — while every other
-queue gets the mission layout, where the statistics and the map are the story.
-Both carry the same participant rows, so nothing the PvE view shows is lost in
-the PvP one.
+the PvP queues (`merc`, `1v1`) get the duel scoreboard — winner/loser split,
+per-class matchups — while every other queue gets the mission layout, where the
+statistics and the map are the story. Both carry the same participant rows, so
+nothing the PvE view shows is lost in the PvP one.
+
+Rating context (pre-match MMR, the delta, team balance) is added only when the
+live rating engine actually rated the match. Which engine that is comes from
+`cs_settings.active_mmr_engine` (`wl`, `perf` or `team`, each with its own
+history table), and which queues are rated from `ga_queues.is_rated` — both are
+the game server's configuration and both change, so the site reads whatever that
+engine wrote instead of keeping its own copy of the rule. An unrated PvP match
+shows the scoreboard and says so, rather than a rating borrowed from an earlier
+match. Every rating on the site comes from `crates/webapi/src/mmr.rs`, so the
+leaderboards, the profiles and the match pages cannot disagree.
 
 The page itself (`web/src/routes/missions/[id]`) renders on the client: which
 layout applies is only knowable from the database at request time, and fetching

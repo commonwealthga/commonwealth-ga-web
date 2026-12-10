@@ -2,13 +2,19 @@
 	/**
 	 * PvP scoreboard.
 	 *
-	 * A rated match is read differently from a mission: what matters is who won,
-	 * what each side was rated going in, and how the matchups lined up. So the
-	 * table is split into winners and losers with pre-match MMR, and the rating
-	 * context sits above it. Every per-player column the PvE archive shows is
-	 * still here — nothing is dropped, the emphasis just moves.
+	 * A PvP match is read differently from a mission: what matters is who won and
+	 * which side they were on, so the table is split into winners and losers.
+	 * Every per-player column the PvE archive shows is still here — nothing is
+	 * dropped, the emphasis just moves.
+	 *
+	 * When the live rating engine rated the match, the pre-match MMR and what the
+	 * match did to it are added, along with the team balance and the class
+	 * matchups. A PvP match the engine did not rate (an organised 1v1, say) shows
+	 * the scoreboard without that context instead of a rating from some other
+	 * match.
 	 */
 	import type { Balance, Participant, TeamSummary } from '$lib/match';
+	import { engineLabel } from '$lib/mmr';
 
 	let {
 		participants,
@@ -90,6 +96,13 @@
 	/** Nothing was recorded at all — which is different from nobody winning. */
 	const empty = $derived(participants.length === 0);
 
+	/**
+	 * Whether the match fed the rating chain. The API answers it by only
+	 * attaching ratings when the live engine wrote rows for this match, so the
+	 * panel does not have to know which queues are rated today.
+	 */
+	const rated = $derived(participants.some((p) => p.mmr !== null));
+
 	// The analyst's view: pair players by class, best-rated against best-rated,
 	// so a lopsided class matchup is visible as a big delta.
 	const CLASS_ORDER = ['Assault', 'Medic', 'Recon', 'Robotic'];
@@ -116,9 +129,6 @@
 		}
 		return pairs;
 	});
-
-	const engineLabel = (engine: string | null) =>
-		engine === 'perf' ? 'performance engine' : engine === 'wl' ? 'win/loss engine' : 'rating engine';
 </script>
 
 <div class="flex flex-col gap-5">
@@ -163,8 +173,10 @@
 								<tr class="label text-faint">
 									<th class="px-4 py-2 text-left font-normal">Agent</th>
 									<th class="px-2 py-2 text-left font-normal">Class</th>
-									<th class="px-2 py-2 text-right font-normal">MMR</th>
-									<th class="px-2 py-2 text-right font-normal">Δ</th>
+									{#if rated}
+										<th class="px-2 py-2 text-right font-normal">MMR</th>
+										<th class="px-2 py-2 text-right font-normal">Δ</th>
+									{/if}
 									{#each COLUMNS as [key, label] (key)}
 										<th class="px-2 py-2 text-right font-normal">{label}</th>
 									{/each}
@@ -193,22 +205,24 @@
 										<td class="px-2 py-2 whitespace-nowrap text-faint">
 											{row.classes.join(', ') || '—'}
 										</td>
-										<td class="px-2 py-2 text-right tabular-nums">
-											{row.mmr !== null ? row.mmr.toFixed(1) : '—'}
-										</td>
-										<td
-											class="px-2 py-2 text-right tabular-nums {row.mmr_delta === null
-												? 'text-faint'
-												: row.mmr_delta > 0
-													? 'text-ember'
-													: row.mmr_delta < 0
-														? 'text-steel'
-														: 'text-faint'}"
-										>
-											{row.mmr_delta === null
-												? '—'
-												: `${row.mmr_delta > 0 ? '+' : ''}${row.mmr_delta.toFixed(1)}`}
-										</td>
+										{#if rated}
+											<td class="px-2 py-2 text-right tabular-nums">
+												{row.mmr !== null ? row.mmr.toFixed(1) : '—'}
+											</td>
+											<td
+												class="px-2 py-2 text-right tabular-nums {row.mmr_delta === null
+													? 'text-faint'
+													: row.mmr_delta > 0
+														? 'text-ember'
+														: row.mmr_delta < 0
+															? 'text-steel'
+															: 'text-faint'}"
+											>
+												{row.mmr_delta === null
+													? '—'
+													: `${row.mmr_delta > 0 ? '+' : ''}${row.mmr_delta.toFixed(1)}`}
+											</td>
+										{/if}
 										{#each COLUMNS as [key, label] (key)}
 											<td class="px-2 py-2 text-right tabular-nums">
 												{key === 'time_played_seconds'
@@ -230,7 +244,7 @@
 		</p>
 	{/if}
 
-	{#if matchups.length > 0}
+	{#if rated && matchups.length > 0}
 		<div class="panel-ticks border border-line/90 bg-panel/50">
 			<div class="flex items-center justify-between border-b border-line/80 px-4 py-2.5">
 				<span class="label text-dim">Class matchups</span>
