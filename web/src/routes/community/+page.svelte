@@ -64,7 +64,7 @@
 			href={project.href}
 			target="_blank"
 			rel="noopener noreferrer"
-			class="group grid gap-2 border border-line/80 bg-panel/40 p-6 transition-colors hover:border-ember/50 hover:bg-panel-hi/40 sm:grid-cols-[1fr_auto] sm:items-start"
+			class="group grid gap-2 border border-line/80 bg-panel p-6 transition-colors hover:border-ember/50 hover:bg-panel-hi sm:grid-cols-[1fr_auto] sm:items-start"
 		>
 			<div class="flex flex-col gap-2">
 				<div class="flex flex-wrap items-baseline gap-3">
@@ -98,7 +98,7 @@
 				href={repo.href}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="group flex flex-col gap-2 border border-line/80 bg-panel/40 p-5 transition-colors hover:border-ember/50"
+				class="group flex flex-col gap-2 border border-line/80 bg-panel p-5 transition-colors hover:border-ember/50"
 			>
 				<h3 class="heading text-base tracking-[0.1em] text-ink group-hover:text-amber">{repo.title}</h3>
 				<p class="text-sm leading-relaxed text-dim">{repo.body}</p>
@@ -108,7 +108,7 @@
 	</div>
 </section>
 
-<section class="panel-ticks mt-6 border border-line/80 bg-panel/40 p-6 sm:p-8">
+<section class="panel-ticks mt-6 border border-line/80 bg-panel p-6 sm:p-8">
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
 			<h2 class="heading text-xl tracking-[0.08em]">Everything happens on Discord</h2>

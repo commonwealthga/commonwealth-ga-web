@@ -44,7 +44,7 @@
 	onclick={onclick}
 	class="group inline-flex shrink-0 items-center gap-2.5 border px-3 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember {checked
 		? 'border-ember/60 bg-ember/10'
-		: 'border-line-hi bg-panel/60'} {inert
+		: 'border-line-hi bg-panel'} {inert
 		? 'opacity-45'
 		: 'hover:border-ember/70 hover:bg-panel-hi active:translate-y-px'}"
 >

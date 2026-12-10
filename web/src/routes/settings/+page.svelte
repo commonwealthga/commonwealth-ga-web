@@ -130,12 +130,12 @@
 {:else if phase === 'checking' || phase === 'loading'}
 	<div class="grid gap-4 lg:grid-cols-2">
 		{#each Array(3) as _, i (i)}
-			<div class="h-40 animate-pulse border border-line/60 bg-panel/30"></div>
+			<div class="h-40 animate-pulse border border-line/60 bg-panel"></div>
 		{/each}
 	</div>
 {:else if settings && user}
 	{#if !settings.writable}
-		<p class="mb-6 border border-line-hi bg-panel/40 px-4 py-3 text-sm leading-relaxed text-dim">
+		<p class="mb-6 border border-line-hi bg-panel px-4 py-3 text-sm leading-relaxed text-dim">
 			<span class="text-ink">Read-only for now.</span>
 			This site can show your current settings but cannot change them yet — the game server's
 			settings endpoint is not configured. Everything below still works from in-game chat.
@@ -146,7 +146,7 @@
 
 	<div class="grid gap-4 lg:grid-cols-2">
 		<!-- Performance -->
-		<section use:reveal class="panel-ticks border border-line/90 bg-panel/40 p-5">
+		<section use:reveal class="panel-ticks border border-line/90 bg-panel p-5">
 			<h2 class="heading text-lg tracking-[0.06em] text-ink">Performance & visuals</h2>
 			<p class="mt-2 text-sm leading-relaxed text-dim">
 				Cosmetic suits are heavy to draw, and some of them cause stutter on older machines.
@@ -192,7 +192,7 @@
 		</section>
 
 		<!-- Matchmaking -->
-		<section use:reveal={{ delay: 90 }} class="panel-ticks border border-line/90 bg-panel/40 p-5">
+		<section use:reveal={{ delay: 90 }} class="panel-ticks border border-line/90 bg-panel p-5">
 			<h2 class="heading text-lg tracking-[0.06em] text-ink">Matchmaking</h2>
 			<p class="mt-2 text-sm leading-relaxed text-dim">
 				How the server treats the missions you queue into.
@@ -218,7 +218,7 @@
 	</div>
 
 	<!-- DLC -->
-	<section use:reveal={{ delay: 160 }} class="panel-ticks mt-4 border border-line/90 bg-panel/40 p-5">
+	<section use:reveal={{ delay: 160 }} class="panel-ticks mt-4 border border-line/90 bg-panel p-5">
 		<h2 class="heading text-lg tracking-[0.06em] text-ink">DLC map packs</h2>
 		<p class="mt-2 max-w-3xl text-sm leading-relaxed text-dim">
 			These flags tell the server which map packs your install has, and keep their maps out of

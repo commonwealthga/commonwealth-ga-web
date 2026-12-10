@@ -227,7 +227,7 @@
 	{/if}
 
 	<label
-		class="flex min-w-[12rem] flex-1 items-center gap-2 border border-line/90 bg-panel/40 px-3 py-1.5"
+		class="flex min-w-[12rem] flex-1 items-center gap-2 border border-line/90 bg-panel px-3 py-1.5"
 	>
 		<span class="label text-faint">Search</span>
 		<input

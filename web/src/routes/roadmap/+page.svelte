@@ -136,7 +136,7 @@
 <div class="flex flex-col gap-6">
 	{#each phases as phase (phase.name)}
 		{@const stats = count(phase.items)}
-		<section class="panel-ticks border border-line/80 bg-panel/40">
+		<section class="panel-ticks border border-line/80 bg-panel">
 			<header class="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line/60 px-5 py-4">
 				<h2 class="heading text-lg tracking-[0.08em] text-ink">{phase.name}</h2>
 				<span class="label text-faint">{phase.period}</span>
@@ -201,7 +201,7 @@
 	{/each}
 </div>
 
-<section class="panel-ticks mt-6 flex flex-col gap-4 border border-line/80 bg-panel/40 p-5 sm:flex-row sm:items-center sm:justify-between">
+<section class="panel-ticks mt-6 flex flex-col gap-4 border border-line/80 bg-panel p-5 sm:flex-row sm:items-center sm:justify-between">
 	<p class="text-sm leading-relaxed text-dim">
 		Want to help with any of this? The server is open source and contributions are welcome — the
 		Discord has a development channel.

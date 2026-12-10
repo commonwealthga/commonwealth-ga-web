@@ -150,7 +150,7 @@
 {:else if phase === 'checking' || phase === 'loading'}
 	<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 		{#each Array(4) as _, i (i)}
-			<div class="h-24 animate-pulse border border-line/60 bg-panel/30"></div>
+			<div class="h-24 animate-pulse border border-line/60 bg-panel"></div>
 		{/each}
 	</div>
 {:else if summary}
@@ -166,7 +166,7 @@
 		] as tile (tile.title)}
 			<a
 				href={tile.href}
-				class="panel-ticks group border border-line/80 bg-panel/40 p-5 transition-colors hover:border-ember/50 hover:bg-panel-hi/40"
+				class="panel-ticks group border border-line/80 bg-panel p-5 transition-colors hover:border-ember/50 hover:bg-panel-hi"
 			>
 				<span class="heading block text-lg tracking-[0.06em] text-ink group-hover:text-amber">
 					{tile.title}
@@ -205,9 +205,9 @@
 		</div>
 
 		{#if matchesPhase === 'loading'}
-			<div class="h-32 animate-pulse border border-line/80 bg-panel/30"></div>
+			<div class="h-32 animate-pulse border border-line/80 bg-panel"></div>
 		{:else if matches.length === 0}
-			<p class="border border-line/80 bg-panel/30 px-4 py-6 text-sm text-dim">
+			<p class="border border-line/80 bg-panel px-4 py-6 text-sm text-dim">
 				{matchKind === 'all'
 					? 'No matches recorded yet — play one and it will show up here.'
 					: `No ${matchKind === 'pvp' ? 'PvP' : 'PvE'} matches recorded.`}
@@ -227,7 +227,7 @@
 						<li class="border-b border-line/50 last:border-b-0">
 							<a
 								href="/missions/{match.instance_id}"
-								class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi/40 sm:grid-cols-[minmax(0,1fr)_13rem_8rem_5rem_6rem] sm:gap-3"
+								class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi sm:grid-cols-[minmax(0,1fr)_13rem_8rem_5rem_6rem] sm:gap-3"
 							>
 								<span
 									class="absolute inset-y-0 left-0 w-[2px] bg-ember opacity-0 transition-opacity group-hover:opacity-100"

@@ -162,7 +162,7 @@
 	<div class="grid gap-4 md:grid-cols-3">
 		{#each steps as step, i (step.n)}
 			<div use:reveal={{ delay: i * 90 }}>
-				<div class="panel-ticks relative h-full border border-line/90 bg-panel/40 p-5">
+				<div class="panel-ticks relative h-full border border-line/90 bg-panel p-5">
 					<span class="heading ember-text text-4xl">{step.n}</span>
 					<h3 class="heading mt-3 text-lg tracking-[0.12em] text-ink">{step.title}</h3>
 					<p class="mt-2 text-sm leading-relaxed text-dim">{step.body}</p>

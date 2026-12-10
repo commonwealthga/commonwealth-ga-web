@@ -138,7 +138,7 @@
 	<label class="flex flex-col gap-1.5">
 		<span class="label text-dim">Title</span>
 		<input
-			class="border border-line/90 bg-panel/40 px-3 py-2 text-base text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
+			class="border border-line/90 bg-panel px-3 py-2 text-base text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
 			bind:value={title}
 			maxlength={limits.title_max}
 			placeholder={isBuild ? 'e.g. Assault — burst PvP' : 'e.g. Holding the north lane'}
@@ -196,7 +196,7 @@
 		<label class="flex flex-col gap-1.5">
 			<span class="label text-dim">Summary <span class="text-faint">(optional, shown in the list)</span></span>
 			<input
-				class="border border-line/90 bg-panel/40 px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
+				class="border border-line/90 bg-panel px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
 				bind:value={summary}
 				maxlength={limits.summary_max}
 				placeholder="One sentence on what this covers"
@@ -228,7 +228,7 @@
 		</span>
 		{#if isBuild}
 			<textarea
-				class="min-h-40 border border-line/90 bg-panel/40 px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
+				class="min-h-40 border border-line/90 bg-panel px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
 				bind:value={body}
 				maxlength={bodyLimit}
 				placeholder="What is this tree for? Gear, rotations, caveats."
@@ -248,11 +248,11 @@
 		<label class="flex flex-col gap-1.5">
 			<span class="label text-dim">Discord thread <span class="text-faint">(optional)</span></span>
 			<input
-				class="border border-line/90 bg-panel/40 px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
+				class="border border-line/90 bg-panel px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
 				bind:value={discord}
 				placeholder="https://discord.com/channels/…"
 			/>
-			<span class="label text-faint">
+			<span class="text-xs text-faint">
 				Copy the link from the thread itself, so readers can join the discussion.
 			</span>
 		</label>
@@ -263,7 +263,7 @@
 		<p class="panel-ticks border border-red/50 bg-carbon/40 p-4 text-sm text-red">{problem}</p>
 	{/if}
 	{#if sent}
-		<p class="label text-dim">Saved — a moderator will look at it shortly.</p>
+		<p class="text-xs text-dim">Saved — a moderator will look at it shortly.</p>
 	{/if}
 
 	<div class="flex items-center gap-3">

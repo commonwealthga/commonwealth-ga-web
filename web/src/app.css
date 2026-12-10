@@ -52,15 +52,23 @@
    --------------------------------------------------------------------------- */
 
 @theme {
-	--color-void: #070506;
-	--color-carbon: #0b0909;
-	--color-panel: #120e0d;
-	--color-panel-hi: #1a1413;
-	--color-line: #2b2220;
-	--color-line-hi: #423330;
-	--color-ink: #f4ece3;
-	--color-dim: #ad9e94;
-	--color-faint: #7d6e66;
+	/* Surfaces are lifted and *solid*, not a wash of alpha over the page: at 40%
+	   over #070506 a panel landed at 1.02:1 against the background, so every card
+	   and table frame dissolved and the page read as one dark field. What makes a
+	   card legible down here is absolute lightness plus a visible rim, not a large
+	   contrast ratio - ratios are useless between two near-blacks. */
+	--color-void: #0d0a09;
+	--color-carbon: #15110f;
+	--color-panel: #201914;
+	--color-panel-hi: #2b221c;
+	--color-line: #4a3b34;
+	--color-line-hi: #6a5044;
+
+	/* Text: ink was 17.4:1 on the page, which is glare on a dark background;
+	   faint was 3.9:1, below AA, while doing real work in tables. */
+	--color-ink: #e9e0d5;
+	--color-dim: #c5b9ad;
+	--color-faint: #a2948a;
 
 	/* Commonwealth livery */
 	--color-red: #e0391c;
@@ -69,11 +77,18 @@
 	--color-amber: #ffb552;
 
 	/* Cold counterweight for data */
-	--color-steel: #86b6c2;
+	--color-steel: #94c1cc;
 
 	--font-display: 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;
 	--font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+	/* Body and table copy one step up, with room to breathe. Fourteen pixels of
+	   Barlow on near-black is where most of the squinting came from. */
+	--text-sm: 0.9375rem;
+	--text-sm--line-height: 1.45;
+	--text-xs: 0.8125rem;
+	--text-xs--line-height: 1.4;
 
 	--animate-hex-pulse: hex-pulse 6s ease-in-out infinite;
 	--animate-ping-slow: ping-slow 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -130,7 +145,8 @@ body {
 	background-color: var(--color-void);
 	color: var(--color-ink);
 	font-family: var(--font-sans);
-	-webkit-font-smoothing: antialiased;
+	/* Deliberately NOT -webkit-font-smoothing: antialiased: thinning light text on
+	   a dark background is the opposite of what a dark theme needs. */
 	overflow-x: hidden;
 }
 
@@ -359,9 +375,10 @@ button:disabled {
 /* Mono micro-label: the voice of an official form. Use sparingly. */
 @utility label {
 	font-family: var(--font-mono);
-	font-size: 0.6875rem;
-	line-height: 1.2;
-	letter-spacing: 0.16em;
+	font-size: 0.75rem;
+	line-height: 1.25;
+	/* Was 0.16em: wide tracking at 11px is what made every caption read as frost. */
+	letter-spacing: 0.09em;
 	text-transform: uppercase;
 }
 
@@ -369,8 +386,8 @@ button:disabled {
 	font-family: var(--font-display);
 	font-weight: 700;
 	text-transform: uppercase;
-	letter-spacing: 0.015em;
-	line-height: 0.94;
+	letter-spacing: 0.02em;
+	line-height: 1.02;
 }
 
 @utility ember-text {

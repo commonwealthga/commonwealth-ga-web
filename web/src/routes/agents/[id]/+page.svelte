@@ -164,7 +164,7 @@
 		<div class="h-10 w-64 animate-pulse bg-line/40"></div>
 		<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 			{#each Array(4) as _, i (i)}
-				<div class="h-24 animate-pulse border border-line/60 bg-panel/30"></div>
+				<div class="h-24 animate-pulse border border-line/60 bg-panel"></div>
 			{/each}
 		</div>
 	</div>
@@ -216,13 +216,13 @@
 		</div>
 
 		{#if totals && totals.matches === 0}
-			<p class="border border-line/80 bg-panel/30 px-4 py-6 text-sm text-dim">
+			<p class="border border-line/80 bg-panel px-4 py-6 text-sm text-dim">
 				No {playMode === 'pvp' ? 'PvP ' : playMode === 'pve' ? 'PvE ' : ''}matches recorded.
 			</p>
 		{:else if totals}
 			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 				{#each [{ k: 'Matches', v: totals.matches.toLocaleString('en-GB') }, { k: 'Kills', v: totals.kills.toLocaleString('en-GB') }, { k: 'Deaths', v: totals.deaths.toLocaleString('en-GB') }, { k: 'Assists', v: totals.assists.toLocaleString('en-GB') }, { k: 'K/D', v: ratio }, { k: 'Damage dealt', v: totals.damage_dealt.toLocaleString('en-GB') }, { k: 'Damage taken', v: totals.damage_taken.toLocaleString('en-GB') }, { k: 'Healing', v: totals.healing.toLocaleString('en-GB') }, { k: 'Objective points', v: totals.obj_points.toLocaleString('en-GB') }, { k: 'Bot kills', v: totals.bot_kills.toLocaleString('en-GB') }, { k: 'Win rate', v: winRate }, { k: 'Time in missions', v: `${hours(totals.seconds_played)}h` }] as stat (stat.k)}
-					<div class="panel-ticks border border-line/80 bg-panel/40 p-4">
+					<div class="panel-ticks border border-line/80 bg-panel p-4">
 						<dt class="label text-faint">{stat.k}</dt>
 						<dd class="heading mt-2 text-2xl tabular-nums text-ink">{stat.v}</dd>
 					</div>
@@ -236,7 +236,7 @@
 						{#each bests as best (best.stat)}
 							<a
 								href="/missions/{best.instance_id}"
-								class="group border border-line/80 bg-panel/40 p-3 transition-colors hover:border-ember/50 hover:bg-panel-hi/50"
+								class="group border border-line/80 bg-panel p-3 transition-colors hover:border-ember/50 hover:bg-panel-hi"
 							>
 								<span class="label block text-faint">{statLabel(best.stat)}</span>
 								<span class="heading mt-1 block text-xl tabular-nums text-amber">
@@ -262,7 +262,7 @@
 				{#each profile.ratings as rating (rating.class_name)}
 					<button
 						type="button"
-						class="border bg-panel/40 p-4 text-left transition-colors {chartClass ===
+						class="border bg-panel p-4 text-left transition-colors {chartClass ===
 						rating.class_name
 							? 'border-ember/60'
 							: 'border-line/80 hover:border-line-hi'}"
@@ -318,13 +318,13 @@
 		</div>
 
 		{#if matchesPhase === 'loading'}
-			<div class="h-32 animate-pulse border border-line/60 bg-panel/30"></div>
+			<div class="h-32 animate-pulse border border-line/60 bg-panel"></div>
 		{:else if matchesPhase === 'error'}
-			<p class="label border border-line/80 bg-panel/30 px-4 py-6 text-faint">
+			<p class="label border border-line/80 bg-panel px-4 py-6 text-faint">
 				match history unavailable
 			</p>
 		{:else if matches.length === 0}
-			<p class="border border-line/80 bg-panel/30 px-4 py-6 text-sm text-dim">
+			<p class="border border-line/80 bg-panel px-4 py-6 text-sm text-dim">
 				No {kind === 'all' ? '' : kind === 'pvp' ? 'PvP ' : 'PvE '}matches on record.
 			</p>
 		{:else}
@@ -345,7 +345,7 @@
 						<li class="border-b border-line/50 last:border-b-0">
 							<a
 								href="/missions/{match.instance_id}"
-								class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi/40 sm:grid-cols-[minmax(0,1fr)_13rem_8rem_5rem_6rem] sm:gap-3"
+								class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi sm:grid-cols-[minmax(0,1fr)_13rem_8rem_5rem_6rem] sm:gap-3"
 							>
 								<span
 									class="absolute inset-y-0 left-0 w-[2px] bg-ember opacity-0 transition-opacity group-hover:opacity-100"

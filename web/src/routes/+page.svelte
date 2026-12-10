@@ -240,7 +240,7 @@
 
 	<div class="grid gap-4 sm:grid-cols-2">
 		{#each differences as item, index (item.title)}
-			<div class="panel-ticks flex gap-4 border border-line/80 bg-panel/40 p-5">
+			<div class="panel-ticks flex gap-4 border border-line/80 bg-panel p-5">
 				<span class="heading text-2xl leading-none text-ember/70">0{index + 1}</span>
 				<div>
 					<h3 class="text-sm font-medium text-ink">{item.title}</h3>
@@ -300,7 +300,7 @@
 	</Panel>
 </section>
 
-<section class="panel-ticks mt-6 border border-line/80 bg-panel/30 p-5">
+<section class="panel-ticks mt-6 border border-line/80 bg-panel p-5">
 	<h2 class="heading text-lg tracking-[0.08em]">What this is, honestly</h2>
 	<div class="mt-3 grid gap-4 text-sm leading-relaxed text-dim sm:grid-cols-2">
 		<p>
@@ -331,7 +331,7 @@
 				href={project.href}
 				target="_blank"
 				rel="noopener noreferrer"
-				class="group flex flex-col gap-1.5 border border-line/80 bg-panel/40 p-5 transition-colors hover:border-ember/50 hover:bg-panel-hi/40"
+				class="group flex flex-col gap-1.5 border border-line/80 bg-panel p-5 transition-colors hover:border-ember/50 hover:bg-panel-hi"
 			>
 				<h3 class="heading text-base tracking-[0.1em] text-ink group-hover:text-amber">
 					{project.title}
@@ -343,7 +343,7 @@
 	</div>
 </section>
 
-<section class="panel-ticks mt-14 border border-line/80 bg-panel/40 p-6 sm:p-8">
+<section class="panel-ticks mt-14 border border-line/80 bg-panel p-6 sm:p-8">
 	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 		<div>
 			<h2 class="heading text-xl tracking-[0.08em]">Something not working?</h2>

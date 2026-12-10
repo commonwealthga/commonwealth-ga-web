@@ -234,7 +234,7 @@
 							<span>{links.length}/{rules.limits.max_videos}</span>
 						</span>
 						<textarea
-							class="min-h-40 border border-line/70 bg-panel/60 px-3 py-2 font-mono text-sm leading-relaxed text-ink"
+							class="min-h-40 border border-line/70 bg-panel px-3 py-2 font-mono text-sm leading-relaxed text-ink"
 							bind:value={videoLinks}
 							placeholder={'https://youtu.be/dQw4w9WgXcQ\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ'}
 						></textarea>
@@ -273,7 +273,7 @@
 							<span>{title.length}/{rules.limits.title_max}</span>
 						</span>
 						<input
-							class="border border-line/70 bg-panel/60 px-3 py-2 text-base text-ink"
+							class="border border-line/70 bg-panel px-3 py-2 text-base text-ink"
 							maxlength={rules.limits.title_max}
 							bind:value={title}
 							placeholder="Surfside Atoll is live"

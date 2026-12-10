@@ -224,7 +224,7 @@
 	});
 </script>
 
-<div class="panel-ticks border border-line/90 bg-panel/40">
+<div class="panel-ticks border border-line/90 bg-panel">
 	<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line/80 px-4 py-2.5">
 		<span class="label text-dim">
 			{class_name ?? 'All classes'} rating{#if engine}

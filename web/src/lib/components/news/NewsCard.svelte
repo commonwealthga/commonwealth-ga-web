@@ -97,7 +97,7 @@
 		{#if post.moderation_note}
 			<p class="label mt-1 text-amber">A moderator asked for a change: {post.moderation_note}</p>
 		{:else}
-			<p class="label mt-1 text-amber">Waiting for review — only you and a moderator can see this.</p>
+			<p class="mt-1 text-xs text-amber">Waiting for review — only you and a moderator can see this.</p>
 		{/if}
 		{#if post.can_edit}
 			<a

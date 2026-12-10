@@ -51,7 +51,7 @@
 
 <div class="flex flex-col gap-5">
 	{#each sides as side (side.key)}
-		<div class="panel-ticks border border-line/90 bg-panel/50">
+		<div class="panel-ticks border border-line/90 bg-panel">
 			<div class="flex items-center justify-between border-b border-line/80 px-4 py-2.5">
 				<span class="label text-dim">{side.label}</span>
 				<span class="flex items-center gap-3">

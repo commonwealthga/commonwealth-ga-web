@@ -331,7 +331,7 @@
 
 		<!-- Zoom bar: what you are looking at, and the way back out. -->
 		<div
-			class="flex flex-wrap items-center gap-x-5 gap-y-1 border border-line/70 bg-panel/40 px-3 py-2"
+			class="flex flex-wrap items-center gap-x-5 gap-y-1 border border-line/70 bg-panel px-3 py-2"
 		>
 			{#if zoom}
 				<span class="label text-amber">zoomed</span>

@@ -133,7 +133,7 @@
 
 <div class="flex flex-col gap-5">
 	{#if balance}
-		<div class="panel-ticks grid gap-3 border border-line/90 bg-panel/50 p-4 sm:grid-cols-3">
+		<div class="panel-ticks grid gap-3 border border-line/90 bg-panel p-4 sm:grid-cols-3">
 			<div class="flex flex-col gap-1">
 				<span class="label text-faint">rating at start</span>
 				<span class="text-sm text-dim">
@@ -160,7 +160,7 @@
 	{#if !empty}
 		{#each sides as side (side.key)}
 			{#if side.rows.length > 0}
-				<div class="panel-ticks border border-line/90 bg-panel/50">
+				<div class="panel-ticks border border-line/90 bg-panel">
 					<div class="flex items-center justify-between border-b border-line/80 px-4 py-2.5">
 						<span class="label {side.tone}">
 							{side.title}
@@ -239,13 +239,13 @@
 			{/if}
 		{/each}
 	{:else}
-		<p class="label border border-line/80 bg-panel/40 px-4 py-6 text-faint">
+		<p class="label border border-line/80 bg-panel px-4 py-6 text-faint">
 			No scoreboard recorded for this match
 		</p>
 	{/if}
 
 	{#if rated && matchups.length > 0}
-		<div class="panel-ticks border border-line/90 bg-panel/50">
+		<div class="panel-ticks border border-line/90 bg-panel">
 			<div class="flex items-center justify-between border-b border-line/80 px-4 py-2.5">
 				<span class="label text-dim">Class matchups</span>
 				<span class="label text-faint">

@@ -17,7 +17,7 @@
 </script>
 
 <!-- Calm panel: hairline frame and two corner ticks, not four. -->
-<section class="panel-ticks border border-line/80 bg-panel/50 {className}">
+<section class="panel-ticks border border-line/80 bg-panel {className}">
 
 	{#if label}
 		<header class="flex items-baseline gap-3 border-b border-line/60 px-5 py-3">

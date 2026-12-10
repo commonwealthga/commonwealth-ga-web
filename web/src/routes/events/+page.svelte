@@ -98,7 +98,7 @@
 			id={event.id}
 			class="panel-ticks border p-6 transition-colors {urgency === 'soon' || urgency === 'live'
 				? 'border-ember/45 bg-ember/[0.045]'
-				: 'border-line/80 bg-panel/40'}"
+				: 'border-line/80 bg-panel'}"
 		>
 			<div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
 				<h2 class="heading text-xl tracking-[0.08em] text-ink">{event.title}</h2>
@@ -152,7 +152,7 @@
 	{/each}
 </div>
 
-<div class="panel-ticks mt-8 border border-line/80 bg-panel/30 p-6">
+<div class="panel-ticks mt-8 border border-line/80 bg-panel p-6">
 	<h2 class="heading text-lg tracking-[0.08em]">How to take part</h2>
 	<p class="mt-3 max-w-3xl text-sm leading-relaxed text-dim">
 		Get in-game a few minutes before the start time and join the matching queue. Events are

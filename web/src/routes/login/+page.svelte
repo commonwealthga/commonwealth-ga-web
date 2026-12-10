@@ -57,7 +57,7 @@
 		</p>
 	</header>
 
-	<form onsubmit={submit} class="panel-ticks flex flex-col gap-4 border border-line/80 bg-panel/40 p-6">
+	<form onsubmit={submit} class="panel-ticks flex flex-col gap-4 border border-line/80 bg-panel p-6">
 		<label class="flex flex-col gap-2">
 			<span class="label text-faint">Account name</span>
 			<input

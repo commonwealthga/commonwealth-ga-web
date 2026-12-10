@@ -106,7 +106,7 @@
 </header>
 
 <div use:reveal class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<label class="flex min-w-[16rem] flex-1 items-center gap-2 border border-line/90 bg-panel/40 px-3 py-2">
+	<label class="flex min-w-[16rem] flex-1 items-center gap-2 border border-line/90 bg-panel px-3 py-2">
 		<span class="label text-faint">Search</span>
 		<input
 			type="search"
@@ -123,7 +123,7 @@
 	</span>
 </div>
 
-<div class="panel-ticks border border-line/90 bg-panel/50">
+<div class="panel-ticks border border-line/90 bg-panel">
 	<div
 		class="label hidden border-b border-line/80 px-4 py-2.5 text-faint sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_7rem_8rem] sm:gap-3"
 	>
@@ -153,7 +153,7 @@
 				<li class="border-b border-line/50 last:border-b-0">
 					<a
 						href="/agents/{agent.user_id}"
-						class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi/60 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_8rem] sm:gap-3"
+						class="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-panel-hi/70 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_8rem] sm:gap-3"
 					>
 						<span class="absolute inset-y-0 left-0 w-[2px] bg-ember opacity-0 transition-opacity group-hover:opacity-100"></span>
 						<span class="min-w-0">

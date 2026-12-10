@@ -129,7 +129,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-	<div class="flex flex-wrap items-center gap-1 border border-line/70 bg-panel/60 px-2 py-1.5">
+	<div class="flex flex-wrap items-center gap-1 border border-line/70 bg-panel px-2 py-1.5">
 		{#each TOOLS as tool (tool.title)}
 			<button
 				type="button"
@@ -157,13 +157,13 @@
 		{#if preview}
 			<!-- Rendered on the server from the whitelist, so this is inert. -->
 			<div
-				class="prose-news min-h-40 border border-line/90 bg-panel/40 px-3 py-2 text-sm leading-relaxed text-dim"
+				class="prose-news min-h-40 border border-line/90 bg-panel px-3 py-2 text-sm leading-relaxed text-dim"
 			>
 				{@html preview}
 			</div>
 		{:else}
 			<p
-				class="label flex min-h-40 items-center border border-line/90 bg-panel/40 px-3 py-2 text-faint"
+				class="label flex min-h-40 items-center border border-line/90 bg-panel px-3 py-2 text-faint"
 			>
 				{value.trim() ? 'Rendering…' : 'Nothing to preview yet.'}
 			</p>
@@ -175,7 +175,7 @@
 			{maxlength}
 			{placeholder}
 			{rows}
-			class="min-h-40 w-full border border-line/90 bg-panel/40 px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
+			class="min-h-40 w-full border border-line/90 bg-panel px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-faint focus:border-ember/60 focus:outline-none"
 		></textarea>
 	{/if}
 

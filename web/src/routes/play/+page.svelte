@@ -173,7 +173,7 @@
 	</div>
 	<div class="grid gap-4 sm:grid-cols-3">
 		{#each [{ t: 'Created on first login', b: 'There is no sign-up page. The first successful login registers the account.' }, { t: 'First password wins', b: 'Whatever you type on that first login becomes the password for every login after it.' }, { t: 'Name is your display name', b: 'Your account name is what other players see. Letters, digits and no special characters.' }] as item (item.t)}
-			<div class="border border-line/80 bg-panel/40 p-5">
+			<div class="border border-line/80 bg-panel p-5">
 				<h3 class="text-sm font-medium text-ink">{item.t}</h3>
 				<p class="mt-2 text-sm leading-relaxed text-dim">{item.b}</p>
 			</div>
@@ -188,14 +188,14 @@
 
 	<div class="grid gap-4 md:grid-cols-2">
 		{#each issues as issue (issue.title)}
-			<div class="border border-line/80 bg-panel/40 p-5">
+			<div class="border border-line/80 bg-panel p-5">
 				<h3 class="text-sm font-medium text-ink">{issue.title}</h3>
 				<p class="mt-2 text-sm leading-relaxed text-dim">{issue.body}</p>
 			</div>
 		{/each}
 	</div>
 
-	<div class="mt-4 flex flex-col gap-4 border border-line/80 bg-panel/40 p-5 sm:flex-row sm:items-center sm:justify-between">
+	<div class="mt-4 flex flex-col gap-4 border border-line/80 bg-panel p-5 sm:flex-row sm:items-center sm:justify-between">
 		<p class="text-sm leading-relaxed text-dim">
 			Not covered here? Report it in Discord with your client log — bug reports are genuinely
 			welcome, and most fixes start as one.
@@ -209,7 +209,7 @@
 		<h2 class="heading text-2xl tracking-[0.08em]">Questions</h2>
 	</div>
 
-	<div class="border border-line/80 bg-panel/30">
+	<div class="border border-line/80 bg-panel">
 		{#each faq as item, i (item.q)}
 			<details class="group border-b border-line/60 last:border-b-0">
 				<summary

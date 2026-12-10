@@ -16,7 +16,7 @@
 
 <a
 	href="/server"
-	class="clip-corner-sm flex shrink-0 items-center gap-2 whitespace-nowrap border border-line/90 bg-panel/80 px-2.5 py-1.5 transition-colors hover:border-ember/60 hover:bg-panel-hi"
+	class="clip-corner-sm flex shrink-0 items-center gap-2 whitespace-nowrap border border-line/90 bg-panel px-2.5 py-1.5 transition-colors hover:border-ember/60 hover:bg-panel-hi"
 	title={status?.text ?? 'Connecting to the live feed'}
 >
 	<span class="relative flex size-1.5">
