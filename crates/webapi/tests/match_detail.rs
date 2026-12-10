@@ -412,6 +412,61 @@ async fn the_live_engine_decides_which_ratings_a_match_shows() {
 }
 
 #[tokio::test]
+async fn a_team_delta_shows_the_same_number_for_every_member_of_a_side() {
+    let harness = Harness::new();
+    let (router, _) = harness
+        .build_with(&[
+            "UPDATE cs_settings SET value = 'team' WHERE key = 'active_mmr_engine'",
+            // A second winner, so the side's shared delta is displayed twice.
+            "INSERT INTO ga_users VALUES (9, 'Nine')",
+            "INSERT INTO ga_characters VALUES (90, 9, 681)",
+            "INSERT INTO ga_match_player_stats
+                 (instance_id, user_id, character_id, task_force, rep_points, kills, assists,
+                  damage_taken, damage_dealt, buff_value, healing, defense, deaths, obj_points,
+                  bot_kills, capture_seconds, contest_seconds, objective_captures,
+                  beacon_spawns_provided, beacon_spawns_used, beacons_destroyed, time_played_seconds)
+                 VALUES (1002, 9, 90, 1, 0, 4, 2, 1000, 90000, 0, 0, 0, 3, 1000, 0, 0, 0, 0, 0, 0, 0, 900.0)",
+            // The engine's own rows: one delta per side, and that delta (16.35)
+            // needs a second decimal. Each player's rating sits at a different
+            // point inside its tenth, so rounding both ends of the change off
+            // separately reports 16.3 for one of them and 16.4 for the other.
+            "INSERT INTO ga_team_mmr_history VALUES (7, 'Assault', 1002, 1700001000, 900.0, 916.35000000000002)",
+            "INSERT INTO ga_team_mmr_history VALUES (9, 'Recon', 1002, 1700001000, 900.274, 916.62400000000002)",
+            "INSERT INTO ga_team_mmr_history VALUES (8, 'Medic', 1002, 1700001000, 1000.0548, 983.70479999999998)",
+        ])
+        .await;
+
+    let (status, body) = get(&router, "/api/matches/1002").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["mmr_engine"], "team");
+
+    let players = body["participants"].as_array().expect("participants");
+    let seven = players
+        .iter()
+        .find(|p| p["player"] == "Seven")
+        .expect("Seven");
+    let nine = players
+        .iter()
+        .find(|p| p["player"] == "Nine")
+        .expect("Nine");
+    let eight = players
+        .iter()
+        .find(|p| p["player"] == "Eight")
+        .expect("Eight");
+
+    // One number per side: the two winners agree with each other and mirror the
+    // loser, which is what the engine actually recorded. Rounding each end
+    // before subtracting would print 16.3 next to 16.4 on the same side.
+    assert_eq!(seven["mmr_delta"], 16.4);
+    assert_eq!(nine["mmr_delta"], 16.4);
+    assert_eq!(eight["mmr_delta"], -16.4);
+    // The ratings themselves still round to one decimal each.
+    assert_eq!(seven["mmr"], 900.0);
+    assert_eq!(nine["mmr"], 900.3);
+    assert_eq!(eight["mmr"], 1000.1);
+}
+
+#[tokio::test]
 async fn a_match_the_engine_did_not_rate_carries_no_rating_context() {
     let harness = Harness::new();
     let (router, _) = harness

@@ -355,6 +355,11 @@ pub struct PreMatch {
     /// `rated`; a participant the engine recorded nothing for still gets the
     /// fallback chain, since one-sided teams are skipped by the engine but do
     /// appear on the scoreboard.
+    ///
+    /// These are the engine's own numbers, **not** rounded. Callers round once,
+    /// for display. Rounding both ends here and subtracting the rounded values
+    /// later turns one shared delta into numbers 0.1 apart: each end's rounding
+    /// error lands on a different side of the boundary for each player.
     pub ratings: std::collections::HashMap<i64, (f64, Option<f64>, String)>,
 }
 
@@ -398,8 +403,7 @@ pub async fn pre_match(
         let before: Option<f64> = row.try_get("mmr_before").ok();
         let after: Option<f64> = row.try_get("mmr_after").ok();
         if let (Some(before), Some(class)) = (before, class) {
-            out.ratings
-                .insert(user_id, (round1(before), after.map(round1), class));
+            out.ratings.insert(user_id, (before, after, class));
         }
     }
 
@@ -433,7 +437,7 @@ pub async fn pre_match(
             && let Ok(Some(value)) = row.try_get::<Option<f64>, _>("mmr_after")
         {
             out.ratings
-                .insert(*user_id, (round1(value), None, class.to_string()));
+                .insert(*user_id, (value, None, class.to_string()));
             continue;
         }
         out.ratings

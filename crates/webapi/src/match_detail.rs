@@ -287,8 +287,11 @@ pub async fn load(
             mmr_engine = Some(pre.engine.code().to_string());
             for participant in &mut participants {
                 if let Some((before, after, class)) = pre.ratings.get(&participant.user_id) {
-                    participant.mmr = Some(*before);
-                    participant.mmr_delta = after.map(|after| crate::mmr::round1(after - before));
+                    // Round once, here: the delta is the engine's own number
+                    // (one per side on the team engine), so subtracting two
+                    // pre-rounded ratings would display it 0.1 apart per player.
+                    participant.mmr = Some(crate::mmr::round1(*before));
+                    participant.mmr_delta = after.map(|after| crate::mmr::round1(after - *before));
                     participant.mmr_class = Some(class.clone());
                 }
             }
