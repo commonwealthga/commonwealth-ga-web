@@ -114,7 +114,7 @@
 
 	const projects = [
 		{
-			href: 'https://github.com/Zotikus1001/commonwealth-ga-launcher/releases/latest',
+			href: 'https://github.com/Zotikus1001/commonwealth-ga-launcher#launcher-preview',
 			title: 'Commonwealth Launcher',
 			who: 'by Sizzh',
 			body: 'Finds your Steam install, applies client patches and launches you into the server.'

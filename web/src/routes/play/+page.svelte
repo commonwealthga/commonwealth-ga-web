@@ -140,10 +140,10 @@
 			{/each}
 		</ul>
 		<div class="mt-auto pt-2">
-			<Button href="https://github.com/Zotikus1001/commonwealth-ga-launcher/releases/latest">
+			<Button href="https://github.com/Zotikus1001/commonwealth-ga-launcher#launcher-preview">
 				Get the launcher
 			</Button>
-			<p class="label mt-3 text-faint">Latest release, with a download per OS</p>
+			<p class="label mt-3 text-faint">Open source — preview and download links</p>
 		</div>
 	</Panel>
 

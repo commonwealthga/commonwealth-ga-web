@@ -227,7 +227,7 @@
 			Enabling a pack you do not have will simply mean those maps fail to load for you.
 			<span class="text-faint">(Launcher → <a
 					class="text-ember hover:text-amber"
-					href="https://github.com/Zotikus1001/commonwealth-ga-launcher/releases/latest"
+					href="https://github.com/Zotikus1001/commonwealth-ga-launcher#launcher-preview"
 					target="_blank"
 					rel="noopener noreferrer">download</a
 				>)</span

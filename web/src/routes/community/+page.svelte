@@ -4,7 +4,7 @@
 
 	const projects = [
 		{
-			href: 'https://github.com/Zotikus1001/commonwealth-ga-launcher/releases/latest',
+			href: 'https://github.com/Zotikus1001/commonwealth-ga-launcher#launcher-preview',
 			title: 'Commonwealth Launcher',
 			who: 'Sizzh',
 			body: 'The recommended way to launch the game. Finds your existing installation, applies client patches and optional restored maps, and keeps itself updated.',
