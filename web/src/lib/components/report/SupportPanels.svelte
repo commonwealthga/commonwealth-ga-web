@@ -62,93 +62,95 @@
 				<span class="text-dim">stomped</span> is this medic's own boost being overwritten by
 				somebody else — something that happened <em>to</em> them.
 			</p>
-			<div class="overflow-x-auto border border-line/80 bg-panel">
-				<table class="w-full min-w-[62rem] border-collapse text-sm">
-					<thead>
-						<tr class="border-b border-line/60">
-							<th class="label px-4 py-2.5 text-left font-normal text-faint">Medic</th>
-							<th class="label px-2 py-2.5 text-right font-normal text-faint">Healing</th>
-							<th class="label px-2 py-2.5 text-right font-normal text-faint">Overheal</th>
-							<th class="label px-2 py-2.5 text-right font-normal text-faint">Eff%</th>
-							{#each [['rescues', 'Rescues'], ['cleanses', 'Cleanses'], ['neutralized', 'Stripped'], ['protected', 'Protected'], ['power', 'Power'], ['frenzy', 'Frenzy'], ['boost_reach', 'Boost reach']] as [key, label] (key)}
-								<th class="label px-2 py-2.5 text-right font-normal whitespace-nowrap text-faint">
-									{#if columnDevice(key)}
-										<DeviceIcon deviceId={columnDevice(key) ?? 0} />
-									{/if}
-									{label}
-								</th>
-							{/each}
-							<th class="label px-4 py-2.5 text-right font-normal text-faint">Stomped</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each devices.medics as medic (medic.user_id)}
-							<tr
-								class="border-t border-line/40 {mine(medic.user_id)
-									? 'bg-ember/10'
-									: ''}"
-							>
-								<td class="px-4 py-2 whitespace-nowrap">
-									<a
-										href="/agents/{medic.user_id}"
-										class="text-amber transition-colors hover:text-ember">{medic.name}</a
-									>
-									{#if mine(medic.user_id)}
-										<span class="label ml-1.5 text-amber">you</span>
-									{/if}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
-									{count(medic.healing)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
-									{count(medic.overheal)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-dim">
-									{medic.eff_pct === null ? '—' : `${medic.eff_pct}%`}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
-									{count(medic.rescues)}
-								</td>
-								<td
-									class="px-2 py-2 text-right font-mono tabular-nums text-ink"
-									title={medic.self_cleanses > 0
-										? `${medic.self_cleanses} self-cures, not counted`
-										: ''}
-								>
-									{count(medic.cleanses)}
-								</td>
-								<td
-									class="px-2 py-2 text-right font-mono tabular-nums text-ink"
-									title={medic.neutralize_casts > 0
-										? `${medic.neutralize_casts} casts, ${count(medic.neutralize_stacks)} effect stacks removed`
-										: ''}
-								>
-									{count(medic.neutralized)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
-									{count(medic.protected)}
-								</td>
-								<td
-									class="px-2 py-2 text-right font-mono tabular-nums text-ink"
-									title={medic.power_wasted > 0
-										? `${count(medic.power_wasted)} hit the cap — cast on already-full teammates`
-										: ''}
-								>
-									{count(medic.power_restored)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
-									{count(medic.frenzy_damage)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-dim">
-									{count(medic.boost_reach)}
-								</td>
-								<td class="px-4 py-2 text-right font-mono tabular-nums text-faint">
-									{medic.stomped}
-								</td>
+			<div class="panel-ticks border border-line/80 bg-panel">
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[62rem] border-collapse text-sm">
+						<thead>
+							<tr class="border-b border-line/60">
+								<th class="label px-4 py-2.5 text-left font-normal text-faint">Medic</th>
+								<th class="label px-2 py-2.5 text-right font-normal text-faint">Healing</th>
+								<th class="label px-2 py-2.5 text-right font-normal text-faint">Overheal</th>
+								<th class="label px-2 py-2.5 text-right font-normal text-faint">Eff%</th>
+								{#each [['rescues', 'Rescues'], ['cleanses', 'Cleanses'], ['neutralized', 'Stripped'], ['protected', 'Protected'], ['power', 'Power'], ['frenzy', 'Frenzy'], ['boost_reach', 'Boost reach']] as [key, label] (key)}
+									<th class="label px-2 py-2.5 text-right font-normal whitespace-nowrap text-faint">
+										{#if columnDevice(key)}
+											<DeviceIcon deviceId={columnDevice(key) ?? 0} />
+										{/if}
+										{label}
+									</th>
+								{/each}
+								<th class="label px-4 py-2.5 text-right font-normal text-faint">Stomped</th>
 							</tr>
-						{/each}
-					</tbody>
-				</table>
+						</thead>
+						<tbody>
+							{#each devices.medics as medic (medic.user_id)}
+								<tr
+									class="border-t border-line/40 {mine(medic.user_id)
+										? 'bg-ember/10'
+										: ''}"
+								>
+									<td class="px-4 py-2 whitespace-nowrap">
+										<a
+											href="/agents/{medic.user_id}"
+											class="text-amber transition-colors hover:text-ember">{medic.name}</a
+										>
+										{#if mine(medic.user_id)}
+											<span class="label ml-1.5 text-amber">you</span>
+										{/if}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
+										{count(medic.healing)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
+										{count(medic.overheal)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-dim">
+										{medic.eff_pct === null ? '—' : `${medic.eff_pct}%`}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
+										{count(medic.rescues)}
+									</td>
+									<td
+										class="px-2 py-2 text-right font-mono tabular-nums text-ink"
+										title={medic.self_cleanses > 0
+											? `${medic.self_cleanses} self-cures, not counted`
+											: ''}
+									>
+										{count(medic.cleanses)}
+									</td>
+									<td
+										class="px-2 py-2 text-right font-mono tabular-nums text-ink"
+										title={medic.neutralize_casts > 0
+											? `${medic.neutralize_casts} casts, ${count(medic.neutralize_stacks)} effect stacks removed`
+											: ''}
+									>
+										{count(medic.neutralized)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
+										{count(medic.protected)}
+									</td>
+									<td
+										class="px-2 py-2 text-right font-mono tabular-nums text-ink"
+										title={medic.power_wasted > 0
+											? `${count(medic.power_wasted)} hit the cap — cast on already-full teammates`
+											: ''}
+									>
+										{count(medic.power_restored)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">
+										{count(medic.frenzy_damage)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-dim">
+										{count(medic.boost_reach)}
+									</td>
+									<td class="px-4 py-2 text-right font-mono tabular-nums text-faint">
+										{medic.stomped}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
 			</div>
 		</section>
 	{/if}
