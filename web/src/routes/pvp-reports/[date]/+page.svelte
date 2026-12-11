@@ -77,58 +77,58 @@
 	/>
 </svelte:head>
 
-<header class="mb-8">
-	<p class="label text-ember">PvP report</p>
-	<h1 class="heading mt-3 text-[clamp(1.9rem,4.6vw,3rem)]">
-		{#if report}
-			{nightLabel(report.date)}
-		{:else}
-			{data.date}
-		{/if}
-	</h1>
-	{#if report}
-		<p class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
-			<span class="text-ink">
-				{report.match_count} {report.match_count === 1 ? 'match' : 'matches'}
-			</span>
-			<span class="text-faint">{report.player_count} agents</span>
-			{#if report.first_match && report.last_match}
-				<span class="text-faint">{report.first_match}–{report.last_match} UTC</span>
+<Toc levels="h2">
+	<header class="mb-8">
+		<p class="label text-ember">PvP report</p>
+		<h1 class="heading mt-3 text-[clamp(1.9rem,4.6vw,3rem)]">
+			{#if report}
+				{nightLabel(report.date)}
+			{:else}
+				{data.date}
 			{/if}
-			{#each report.queues as queue (queue.code)}
-				<span class="label border border-line-hi px-1.5 text-steel">
-					{queue.label}
-					<span class="text-faint/80">{queue.matches}</span>
+		</h1>
+		{#if report}
+			<p class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-dim">
+				<span class="text-ink">
+					{report.match_count} {report.match_count === 1 ? 'match' : 'matches'}
 				</span>
-			{/each}
+				<span class="text-faint">{report.player_count} agents</span>
+				{#if report.first_match && report.last_match}
+					<span class="text-faint">{report.first_match}–{report.last_match} UTC</span>
+				{/if}
+				{#each report.queues as queue (queue.code)}
+					<span class="label border border-line-hi px-1.5 text-steel">
+						{queue.label}
+						<span class="text-faint/80">{queue.matches}</span>
+					</span>
+				{/each}
+			</p>
+		{/if}
+		<p class="mt-3">
+			<a href="/pvp-reports" class="label text-ember transition-colors hover:text-amber"
+				>← all reports</a
+			>
 		</p>
-	{/if}
-	<p class="mt-3">
-		<a href="/pvp-reports" class="label text-ember transition-colors hover:text-amber"
-			>← all reports</a
-		>
-	</p>
-</header>
+	</header>
 
-{#if !report}
-	<Panel label="Report unavailable">
-		<p class="text-sm leading-relaxed text-dim">
-			{data.unavailable
-				? 'The report service is not answering right now. The archive and the match pages still work, and this night will be back as soon as the API is.'
-				: 'There is no report for that date.'}
-		</p>
-	</Panel>
-{:else if report.no_stats}
-	<Panel label="Nothing recorded">
-		<p class="text-sm leading-relaxed text-dim">
-			{report.candidate_matches} PvP {report.candidate_matches === 1 ? 'match was' : 'matches were'}
-			played on {nightLabel(report.date)}, but no per-player statistics were recorded for
-			{report.candidate_matches === 1 ? 'it' : 'them'} — so there is nothing to report on. This
-			affects older matches, from before the statistics sync began capturing them.
-		</p>
-	</Panel>
-{:else}
-	<Toc levels="h2">
+	{#if !report}
+		<Panel label="Report unavailable">
+			<p class="text-sm leading-relaxed text-dim">
+				{data.unavailable
+					? 'The report service is not answering right now. The archive and the match pages still work, and this night will be back as soon as the API is.'
+					: 'There is no report for that date.'}
+			</p>
+		</Panel>
+	{:else if report.no_stats}
+		<Panel label="Nothing recorded">
+			<p class="text-sm leading-relaxed text-dim">
+				{report.candidate_matches} PvP {report.candidate_matches === 1 ? 'match was' : 'matches were'}
+				played on {nightLabel(report.date)}, but no per-player statistics were recorded for
+				{report.candidate_matches === 1 ? 'it' : 'them'} — so there is nothing to report on. This
+				affects older matches, from before the statistics sync began capturing them.
+			</p>
+		</Panel>
+	{:else}
 		<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 			{#each strip as cell (cell.label)}
 				<div class="panel-ticks border border-line/80 bg-panel p-4">
@@ -264,5 +264,5 @@
 			reconnect is summed into the one match it was part of. Times are UTC, because that is what the
 			game server records.
 		</p>
-	</Toc>
-{/if}
+	{/if}
+</Toc>
