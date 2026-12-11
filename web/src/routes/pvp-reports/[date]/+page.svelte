@@ -6,6 +6,7 @@
 	import ReportHighlights from '$lib/components/report/ReportHighlights.svelte';
 	import SupportPanels from '$lib/components/report/SupportPanels.svelte';
 	import TeamPanels from '$lib/components/report/TeamPanels.svelte';
+	import Toc from '$lib/components/Toc.svelte';
 	import { count, nightLabel, type PvpReport } from '$lib/report';
 
 	/**
@@ -127,139 +128,141 @@
 		</p>
 	</Panel>
 {:else}
-	<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-		{#each strip as cell (cell.label)}
-			<div class="panel-ticks border border-line/80 bg-panel p-4">
-				<p class="label text-faint">{cell.label}</p>
-				<p class="heading mt-2 text-2xl tabular-nums text-ink">{cell.value}</p>
-			</div>
-		{/each}
-	</div>
-
-	<section class="mt-10">
-		<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Leaderboards</h2>
-		<Leaderboards {report} />
-	</section>
-
-	<section class="mt-10">
-		<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Every player</h2>
-		<div class="panel-ticks border border-line/80 bg-panel">
-			<div class="overflow-x-auto">
-				<table class="w-full min-w-[52rem] border-collapse text-sm">
-					<thead>
-						<tr class="label border-b border-line/60 text-faint">
-							<th class="px-4 py-2 text-left font-normal">Player</th>
-							<th class="px-2 py-2 text-right font-normal">Games</th>
-							<th class="px-2 py-2 text-right font-normal">W</th>
-							<th class="px-2 py-2 text-right font-normal">Kills</th>
-							<th class="px-2 py-2 text-right font-normal">Deaths</th>
-							<th class="px-2 py-2 text-right font-normal">K/D</th>
-							<th class="px-2 py-2 text-right font-normal">Assists</th>
-							<th class="px-2 py-2 text-right font-normal">Damage</th>
-							<th class="px-2 py-2 text-right font-normal">Taken</th>
-							<th class="px-2 py-2 text-right font-normal">Healing</th>
-							<th class="px-2 py-2 text-right font-normal">Obj</th>
-							<th class="px-2 py-2 text-right font-normal">Bots</th>
-							<th class="px-4 py-2 text-right font-normal">Time</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each report.players as player (player.user_id)}
-							{@const mine = player.user_id === report.viewer}
-							<tr
-								class="border-t border-line/40 {mine ? 'bg-ember/10 text-ink' : 'text-dim'}"
-							>
-								<td class="px-4 py-2 whitespace-nowrap">
-									<a
-										href="/agents/{player.user_id}"
-										class="text-amber transition-colors hover:text-ember hover:underline"
-										>{player.name}</a
-									>
-									{#if mine}
-										<span class="label ml-2 text-amber">you</span>
-									{/if}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{player.games}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-amber">{player.wins}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.kills)}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.deaths)}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{player.kd.toFixed(2)}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
-									{count(player.assists)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.damage_dealt)}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
-									{count(player.damage_taken)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.healing)}</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
-									{count(player.obj_points)}
-								</td>
-								<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
-									{count(player.bot_kills)}
-								</td>
-								<td class="px-4 py-2 text-right font-mono tabular-nums text-faint">
-									{hours(player.minutes)}h
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+	<Toc levels="h2">
+		<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+			{#each strip as cell (cell.label)}
+				<div class="panel-ticks border border-line/80 bg-panel p-4">
+					<p class="label text-faint">{cell.label}</p>
+					<p class="heading mt-2 text-2xl tabular-nums text-ink">{cell.value}</p>
+				</div>
+			{/each}
 		</div>
-	</section>
 
-	{#if report.devices}
 		<section class="mt-10">
-			<SupportPanels devices={report.devices} viewer={report.viewer} />
+			<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Leaderboards</h2>
+			<Leaderboards {report} />
 		</section>
-	{/if}
 
-	<section class="mt-10">
-		<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Teams</h2>
-		<TeamPanels teams={report.teams} viewer={report.viewer} />
-	</section>
-
-	<section class="mt-10">
-		<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Match by match</h2>
-		<MatchTable matches={report.matches} />
-	</section>
-
-	{#if report.highlights.length > 0}
 		<section class="mt-10">
-			<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Highlights</h2>
-			<ReportHighlights highlights={report.highlights} viewer={report.viewer} />
+			<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Every player</h2>
+			<div class="panel-ticks border border-line/80 bg-panel">
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[52rem] border-collapse text-sm">
+						<thead>
+							<tr class="label border-b border-line/60 text-faint">
+								<th class="px-4 py-2 text-left font-normal">Player</th>
+								<th class="px-2 py-2 text-right font-normal">Games</th>
+								<th class="px-2 py-2 text-right font-normal">W</th>
+								<th class="px-2 py-2 text-right font-normal">Kills</th>
+								<th class="px-2 py-2 text-right font-normal">Deaths</th>
+								<th class="px-2 py-2 text-right font-normal">K/D</th>
+								<th class="px-2 py-2 text-right font-normal">Assists</th>
+								<th class="px-2 py-2 text-right font-normal">Damage</th>
+								<th class="px-2 py-2 text-right font-normal">Taken</th>
+								<th class="px-2 py-2 text-right font-normal">Healing</th>
+								<th class="px-2 py-2 text-right font-normal">Obj</th>
+								<th class="px-2 py-2 text-right font-normal">Bots</th>
+								<th class="px-4 py-2 text-right font-normal">Time</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each report.players as player (player.user_id)}
+								{@const mine = player.user_id === report.viewer}
+								<tr
+									class="border-t border-line/40 {mine ? 'bg-ember/10 text-ink' : 'text-dim'}"
+								>
+									<td class="px-4 py-2 whitespace-nowrap">
+										<a
+											href="/agents/{player.user_id}"
+											class="text-amber transition-colors hover:text-ember hover:underline"
+											>{player.name}</a
+										>
+										{#if mine}
+											<span class="label ml-2 text-amber">you</span>
+										{/if}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{player.games}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-amber">{player.wins}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.kills)}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.deaths)}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{player.kd.toFixed(2)}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
+										{count(player.assists)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.damage_dealt)}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
+										{count(player.damage_taken)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-ink">{count(player.healing)}</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
+										{count(player.obj_points)}
+									</td>
+									<td class="px-2 py-2 text-right font-mono tabular-nums text-faint">
+										{count(player.bot_kills)}
+									</td>
+									<td class="px-4 py-2 text-right font-mono tabular-nums text-faint">
+										{hours(player.minutes)}h
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</div>
 		</section>
-	{/if}
 
-	<div class="mt-8 flex items-center justify-between gap-3 border-t border-line/60 pt-4">
-		{#if data.previous}
-			<a
-				href="/pvp-reports/{data.previous}"
-				class="label border border-line-hi px-2.5 py-1.5 text-dim transition-colors hover:text-ink"
-			>
-				← older
-			</a>
-		{:else}
-			<span></span>
+		{#if report.devices}
+			<section class="mt-10">
+				<SupportPanels devices={report.devices} viewer={report.viewer} />
+			</section>
 		{/if}
-		<a href="/pvp-reports" class="label text-faint transition-colors hover:text-dim">all reports</a>
-		{#if data.next}
-			<a
-				href="/pvp-reports/{data.next}"
-				class="label border border-line-hi px-2.5 py-1.5 text-dim transition-colors hover:text-ink"
-			>
-				newer →
-			</a>
-		{:else}
-			<span></span>
-		{/if}
-	</div>
 
-	<p class="mt-6 max-w-3xl text-sm leading-relaxed text-faint">
-		{report.match_count} PvP {report.match_count === 1 ? 'match' : 'matches'} ·
-		{report.player_hours.toFixed(1)} player-hours · roster deduplicated: all-zero rows dropped, and a
-		reconnect is summed into the one match it was part of. Times are UTC, because that is what the
-		game server records.
-	</p>
+		<section class="mt-10">
+			<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Teams</h2>
+			<TeamPanels teams={report.teams} viewer={report.viewer} />
+		</section>
+
+		<section class="mt-10">
+			<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Match by match</h2>
+			<MatchTable matches={report.matches} />
+		</section>
+
+		{#if report.highlights.length > 0}
+			<section class="mt-10">
+				<h2 class="heading mb-4 border-b border-line/60 pb-2 text-2xl text-ink">Highlights</h2>
+				<ReportHighlights highlights={report.highlights} viewer={report.viewer} />
+			</section>
+		{/if}
+
+		<div class="mt-8 flex items-center justify-between gap-3 border-t border-line/60 pt-4">
+			{#if data.previous}
+				<a
+					href="/pvp-reports/{data.previous}"
+					class="label border border-line-hi px-2.5 py-1.5 text-dim transition-colors hover:text-ink"
+				>
+					← older
+				</a>
+			{:else}
+				<span></span>
+			{/if}
+			<a href="/pvp-reports" class="label text-faint transition-colors hover:text-dim">all reports</a>
+			{#if data.next}
+				<a
+					href="/pvp-reports/{data.next}"
+					class="label border border-line-hi px-2.5 py-1.5 text-dim transition-colors hover:text-ink"
+				>
+					newer →
+				</a>
+			{:else}
+				<span></span>
+			{/if}
+		</div>
+
+		<p class="mt-6 max-w-3xl text-sm leading-relaxed text-faint">
+			{report.match_count} PvP {report.match_count === 1 ? 'match' : 'matches'} ·
+			{report.player_hours.toFixed(1)} player-hours · roster deduplicated: all-zero rows dropped, and a
+			reconnect is summed into the one match it was part of. Times are UTC, because that is what the
+			game server records.
+		</p>
+	</Toc>
 {/if}
