@@ -16,6 +16,7 @@ export interface Stats {
 	healing: number;
 	obj_points: number;
 	bot_kills: number;
+	beacons_destroyed: number;
 }
 
 export interface ClassPlay {

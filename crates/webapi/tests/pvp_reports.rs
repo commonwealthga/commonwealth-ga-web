@@ -338,6 +338,21 @@ impl Harness {
             .expect("stat row");
         }
 
+        // Beacons are rare enough to deserve a board and no column, so only one
+        // player touches them: three across the night, nobody else any.
+        for (instance, user, count) in [(1001_i64, 3_i64, 1_i64), (1002, 3, 2)] {
+            sqlx::query(
+                "UPDATE ga_match_player_stats SET beacons_destroyed = ?
+                  WHERE instance_id = ? AND user_id = ?",
+            )
+            .bind(count)
+            .bind(instance)
+            .bind(user)
+            .execute(&live)
+            .await
+            .expect("beacons");
+        }
+
         // Device rows for 1002: the medic's support night, a Neutralize stint, and
         // two weapons.
         for (
@@ -509,10 +524,12 @@ async fn get(app: &Router, uri: &str) -> (StatusCode, Value) {
     (status, json)
 }
 
-fn row<'a>(rows: &'a [Value], name: &str) -> &'a Value {
+/// The row whose `name` or `label` equals `value` — a player by name, a board by
+/// its title.
+fn row<'a>(rows: &'a [Value], value: &str) -> &'a Value {
     rows.iter()
-        .find(|row| row["name"] == name)
-        .unwrap_or_else(|| panic!("{name} in {rows:?}"))
+        .find(|row| row["name"] == value || row["label"] == value)
+        .unwrap_or_else(|| panic!("{value} in {rows:?}"))
 }
 
 #[tokio::test]
@@ -578,6 +595,7 @@ async fn a_night_adds_up() {
         body["totals"]["healing"],
         60_000 + 150_000 + 30_000 + 20_000
     );
+    assert_eq!(body["totals"]["beacons_destroyed"], 3);
 
     let players = body["players"].as_array().expect("players");
     assert_eq!(players.len(), 3);
@@ -593,6 +611,21 @@ async fn a_night_adds_up() {
     assert_eq!(top_kills["key"], "kills");
     assert_eq!(top_kills["rows"][0]["name"], "Zipe");
     assert_eq!(top_kills["rows"][0]["value"], zipe_kills as f64);
+
+    // Beacons get a board of their own; most players never touch one, so they do
+    // not get a column in the per-player table either.
+    let beacons = row(
+        body["boards"].as_array().expect("boards"),
+        "Most beacons destroyed",
+    );
+    assert_eq!(beacons["key"], "beacons_destroyed");
+    assert_eq!(beacons["rows"][0]["name"], "Deadly");
+    assert_eq!(beacons["rows"][0]["value"], 3.0);
+    assert_eq!(
+        beacons["rows"].as_array().expect("rows").len(),
+        1,
+        "everyone else is on zero, and a board of zeroes is not a board"
+    );
 
     // Class tabs: Assault for Zipe, Medic for the other two — no Recon tab,
     // because the only Recon row was the ghost.

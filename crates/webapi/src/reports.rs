@@ -99,11 +99,14 @@ pub struct Stats {
     pub healing: i64,
     pub obj_points: i64,
     pub bot_kills: i64,
+    /// Nobody touches these most nights, so it gets a board and no column: a
+    /// per-player column of zeroes would be the widest, dullest thing on the page.
+    pub beacons_destroyed: i64,
 }
 
 impl Stats {
     /// The leaderboard cards, in the order they are shown: (field, label).
-    const BOARDS: [(&'static str, &'static str); 8] = [
+    const BOARDS: [(&'static str, &'static str); 9] = [
         ("kills", "Most kills"),
         ("healing", "Most healing"),
         ("damage_dealt", "Most damage dealt"),
@@ -112,6 +115,7 @@ impl Stats {
         ("obj_points", "Most objective points"),
         ("deaths", "Most deaths"),
         ("bot_kills", "Most bot kills"),
+        ("beacons_destroyed", "Most beacons destroyed"),
     ];
 
     fn get(&self, field: &str) -> i64 {
@@ -124,6 +128,7 @@ impl Stats {
             "healing" => self.healing,
             "obj_points" => self.obj_points,
             "bot_kills" => self.bot_kills,
+            "beacons_destroyed" => self.beacons_destroyed,
             // A field this report does not aggregate; zero rather than a guess.
             _ => 0,
         }
@@ -138,6 +143,7 @@ impl Stats {
         self.healing += other.healing;
         self.obj_points += other.obj_points;
         self.bot_kills += other.bot_kills;
+        self.beacons_destroyed += other.beacons_destroyed;
     }
 
     /// Whether this row is play rather than bookkeeping. A ghost row has every
@@ -1107,7 +1113,7 @@ async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>
     let raw = sqlx::query(&format!(
         "SELECT instance_id, user_id, character_id, task_force, time_played_seconds,
                 kills, deaths, assists, damage_dealt, damage_taken, healing,
-                obj_points, bot_kills
+                obj_points, bot_kills, beacons_destroyed
            FROM ga_match_player_stats
           WHERE instance_id IN ({})",
         placeholders(ids.len())
@@ -1127,6 +1133,7 @@ async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>
             healing: int(row, "healing"),
             obj_points: int(row, "obj_points"),
             bot_kills: int(row, "bot_kills"),
+            beacons_destroyed: int(row, "beacons_destroyed"),
         };
         if !stats.counts_as_play() {
             continue; // ghost row
