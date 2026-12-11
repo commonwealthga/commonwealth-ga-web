@@ -138,6 +138,15 @@ own grenade, mine or turret). Both land on the victim's own row, so the board is
 per player and per character — which is what lets a class tab carry it. It is a
 board and not a column: most players never score one.
 
+The index (`/pvp-reports`) opens with the same boards over the whole archive —
+every PvP match the snapshot holds, not one night — and lists the nights below
+them. It is the same `boards_for` and the same class tabs as a night, fed from
+aggregates the index already caches: one query for the stat rows, one for who
+won what (a win needs the match's winner, so it joins `ga_instances`), and the
+suicides from the events. Those aggregates are kept per queue, so the page's
+queue filter narrows the boards as well as the list — a reader looking at duels
+is not shown mercenary totals under the same heading.
+
 Queues are reported the way the game names them, not by a list kept here: a
 night carries the queues it actually hosted (`ga_queues.name_msg_id` translated
 through `asm_data_set_msg_translations`), so renaming or adding a queue needs no

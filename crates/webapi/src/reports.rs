@@ -503,6 +503,24 @@ pub struct ReportSummary {
     pub top: Option<BoardRow>,
 }
 
+/// The archive's leaderboards: the same cards a night gets, summed over every
+/// PvP match the snapshot holds.
+///
+/// Cheap enough to compute from scratch on a cache miss — the whole PvP archive
+/// is a few hundred matches — but it rides in the index rather than on its own
+/// endpoint because the page that shows it is the page that lists the nights.
+#[derive(Debug, Clone, Serialize)]
+pub struct AllTime {
+    pub matches: i64,
+    pub player_count: i64,
+    /// The first night on record, so the page can say what "all time" covers.
+    pub since: Option<String>,
+    pub boards: Vec<Board>,
+    pub kd_board: Vec<BoardRow>,
+    pub wins_board: Vec<BoardRow>,
+    pub class_boards: Vec<ClassBoards>,
+}
+
 /// The index, optionally narrowed to one queue.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReportIndex {
@@ -512,6 +530,9 @@ pub struct ReportIndex {
     pub queues: Vec<QueueUsed>,
     pub reports: Vec<ReportSummary>,
     pub latest: Option<String>,
+    /// The archive's boards, narrowed by the same queue filter as the list.
+    /// `None` when no match in the snapshot has statistics yet.
+    pub all_time: Option<AllTime>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -580,6 +601,7 @@ impl ReportService {
         let reports = data.summaries(queue.as_deref());
         Ok(ReportIndex {
             latest: reports.first().map(|report| report.date.clone()),
+            all_time: data.all_time_index(queue.as_deref()),
             queue,
             queues: data.queues(),
             reports,
@@ -639,6 +661,60 @@ struct IndexData {
     /// queue code -> name, for the filter's options
     labels: BTreeMap<String, String>,
     names: Names,
+    /// The archive's totals, kept per queue for the same reason the night rows
+    /// are: the page can be filtered, and a board that ignored the filter would
+    /// be a different report wearing the same heading.
+    all_time: AllTimeData,
+}
+
+/// The whole archive, per queue, before the filter is known.
+#[derive(Debug, Default)]
+struct AllTimeData {
+    /// queue code -> each player's totals in it
+    per: BTreeMap<String, BTreeMap<i64, Night>>,
+    /// queue code -> class -> each player's totals on that class
+    per_class: BTreeMap<String, BTreeMap<&'static str, BTreeMap<i64, Night>>>,
+    /// queue code -> everyone who played it
+    players: BTreeMap<String, HashSet<i64>>,
+}
+
+/// The archive's totals folded down to the queues the reader asked for.
+type Folded = (
+    BTreeMap<i64, Night>,
+    BTreeMap<&'static str, BTreeMap<i64, Night>>,
+);
+
+impl AllTimeData {
+    /// Fold the queues the reader asked for into one set of totals. Empty when
+    /// nobody has played them, which is what "no boards yet" looks like.
+    fn fold(&self, queue: Option<&str>) -> Folded {
+        let wanted = |code: &String| queue.is_none_or(|asked| code == asked);
+        let mut per: BTreeMap<i64, Night> = BTreeMap::new();
+        let mut per_class: BTreeMap<&'static str, BTreeMap<i64, Night>> = BTreeMap::new();
+        for (code, by_user) in self.per.iter().filter(|(code, _)| wanted(code)) {
+            for (user_id, night) in by_user {
+                per.entry(*user_id).or_default().absorb(night);
+            }
+            let Some(by_class) = self.per_class.get(code) else {
+                continue;
+            };
+            for (class, players) in by_class {
+                let into = per_class.entry(class).or_default();
+                for (user_id, night) in players {
+                    into.entry(*user_id).or_default().absorb(night);
+                }
+            }
+        }
+        (per, per_class)
+    }
+
+    fn players(&self, queue: Option<&str>) -> HashSet<i64> {
+        self.players
+            .iter()
+            .filter(|(code, _)| queue.is_none_or(|asked| code.as_str() == asked))
+            .flat_map(|(_, users)| users.iter().copied())
+            .collect()
+    }
 }
 
 /// One night of one queue.
@@ -751,11 +827,260 @@ async fn index_data(pool: &SqlitePool) -> Result<IndexData, sqlx::Error> {
         users.insert(user_id);
     }
 
+    // ---- the archive's own boards ----
+    // Same shape as one night's, summed over every match the snapshot holds, and
+    // kept per queue so the page's filter reaches them too. Three queries: the
+    // stat rows, who won what (which needs the match's winner, so it joins the
+    // instance), and the suicides, which only ever existed in the events.
+    let stats_rows = sqlx::query(&format!(
+        "SELECT s.user_id AS user_id, s.character_id AS character_id,
+                COALESCE(q.name, '') AS queue,
+                SUM(COALESCE(s.kills, 0)) AS kills,
+                SUM(COALESCE(s.deaths, 0)) AS deaths,
+                SUM(COALESCE(s.assists, 0)) AS assists,
+                SUM(COALESCE(s.damage_dealt, 0)) AS damage_dealt,
+                SUM(COALESCE(s.damage_taken, 0)) AS damage_taken,
+                SUM(COALESCE(s.healing, 0)) AS healing,
+                SUM(COALESCE(s.obj_points, 0)) AS obj_points,
+                SUM(COALESCE(s.bot_kills, 0)) AS bot_kills,
+                SUM(COALESCE(s.beacons_destroyed, 0)) AS beacons_destroyed
+           FROM ga_match_player_stats s
+           JOIN ga_instances i ON i.instance_id = s.instance_id
+           LEFT JOIN ga_queues q ON q.queue_id = i.queue_id
+          WHERE s.instance_id IN ({ids}) AND {play}
+          GROUP BY s.user_id, s.character_id, q.name",
+        ids = placeholders(ids.len()),
+        play = counts_as_play_sql("s"),
+    ))
+    .bind_all(&ids)
+    .fetch_all(pool)
+    .await?;
+
+    let mut characters: HashSet<i64> = HashSet::new();
+    for row in &stats_rows {
+        if let Some(character_id) = row.try_get::<Option<i64>, _>("character_id").ok().flatten() {
+            characters.insert(character_id);
+        }
+    }
+    let class_of = classes(pool, &characters).await?;
+
+    for row in &stats_rows {
+        let user_id = int(row, "user_id");
+        let queue = text(row, "queue").unwrap_or_default();
+        let stats = Stats {
+            kills: int(row, "kills"),
+            deaths: int(row, "deaths"),
+            assists: int(row, "assists"),
+            damage_dealt: int(row, "damage_dealt"),
+            damage_taken: int(row, "damage_taken"),
+            healing: int(row, "healing"),
+            obj_points: int(row, "obj_points"),
+            bot_kills: int(row, "bot_kills"),
+            beacons_destroyed: int(row, "beacons_destroyed"),
+            suicides: 0,
+        };
+        data.all_time
+            .per
+            .entry(queue.clone())
+            .or_default()
+            .entry(user_id)
+            .or_default()
+            .stats
+            .add(&stats);
+        data.all_time
+            .players
+            .entry(queue.clone())
+            .or_default()
+            .insert(user_id);
+        // A class tab only exists for a character the game recognises; the row
+        // still counts toward Overall.
+        if let Some(class) = character_id_of(row).and_then(|id| class_of.get(&id).copied()) {
+            data.all_time
+                .per_class
+                .entry(queue)
+                .or_default()
+                .entry(class)
+                .or_default()
+                .entry(user_id)
+                .or_default()
+                .stats
+                .add(&stats);
+        }
+        users.insert(user_id);
+    }
+
+    // Games and wins. A player who swapped class mid-match is still one game, and
+    // one win, so the counting is done per (player, match) here and per
+    // (class, player, match) on a class tab — the same rule the nightly report
+    // applies to its stints.
+    let game_rows = sqlx::query(&format!(
+        "SELECT s.user_id AS user_id, s.character_id AS character_id,
+                s.instance_id AS instance_id, COALESCE(q.name, '') AS queue,
+                MAX(CASE WHEN i.winning_task_force IS NOT NULL
+                          AND s.task_force = i.winning_task_force THEN 1 ELSE 0 END) AS won
+           FROM ga_match_player_stats s
+           JOIN ga_instances i ON i.instance_id = s.instance_id
+           LEFT JOIN ga_queues q ON q.queue_id = i.queue_id
+          WHERE s.instance_id IN ({ids}) AND {play}
+          GROUP BY s.user_id, s.character_id, s.instance_id",
+        ids = placeholders(ids.len()),
+        play = counts_as_play_sql("s"),
+    ))
+    .bind_all(&ids)
+    .fetch_all(pool)
+    .await?;
+
+    let mut counted: HashSet<(String, i64, i64)> = HashSet::new();
+    let mut counted_class: HashSet<(String, &'static str, i64, i64)> = HashSet::new();
+    for row in &game_rows {
+        let user_id = int(row, "user_id");
+        let instance_id = int(row, "instance_id");
+        let queue = text(row, "queue").unwrap_or_default();
+        let won = int(row, "won");
+        if counted.insert((queue.clone(), user_id, instance_id)) {
+            let night = data
+                .all_time
+                .per
+                .entry(queue.clone())
+                .or_default()
+                .entry(user_id)
+                .or_default();
+            night.games += 1;
+            night.wins += won;
+        }
+        if let Some(class) = character_id_of(row).and_then(|id| class_of.get(&id).copied())
+            && counted_class.insert((queue.clone(), class, user_id, instance_id))
+        {
+            let night = data
+                .all_time
+                .per_class
+                .entry(queue)
+                .or_default()
+                .entry(class)
+                .or_default()
+                .entry(user_id)
+                .or_default();
+            night.games += 1;
+            night.wins += won;
+        }
+    }
+
+    // Suicides, which no stat row carries — per match, so they can be filed under
+    // the queue that match was played in.
+    for (user_id, character_id, instance_id, count) in suicide_counts_by_match(pool, &ids).await? {
+        let Some((date, queue)) = place.get(&instance_id) else {
+            continue;
+        };
+        let _ = date;
+        // Same rule as the nightly report: a player the roster does not list does
+        // not get a row, however they died.
+        if let Some(night) = data
+            .all_time
+            .per
+            .get_mut(queue)
+            .and_then(|by_user| by_user.get_mut(&user_id))
+        {
+            night.stats.suicides += count;
+        }
+        if let Some(class) = character_id.and_then(|id| class_of.get(&id).copied())
+            && let Some(night) = data
+                .all_time
+                .per_class
+                .get_mut(queue)
+                .and_then(|by_class| by_class.get_mut(class))
+                .and_then(|by_user| by_user.get_mut(&user_id))
+        {
+            night.stats.suicides += count;
+        }
+    }
+
     data.names = usernames(pool, &users).await?;
     Ok(data)
 }
 
+/// The `character_id` on an aggregate row, if it has one.
+fn character_id_of(row: &SqliteRow) -> Option<i64> {
+    row.try_get::<Option<i64>, _>("character_id").ok().flatten()
+}
+
+/// Suicides per match rather than per player: the archive's boards are filed by
+/// queue, and only the match knows which queue it was. See [`suicide_counts`] for
+/// what counts as one.
+async fn suicide_counts_by_match(
+    pool: &SqlitePool,
+    ids: &[i64],
+) -> Result<Vec<(i64, Option<i64>, i64, i64)>, sqlx::Error> {
+    if ids.is_empty() || !table_exists(pool, "ga_match_events").await? {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(&format!(
+        "SELECT target_user_id AS user_id, target_character_id AS character_id,
+                instance_id, COUNT(*) AS n
+           FROM ga_match_events
+          WHERE instance_id IN ({})
+            AND {predicate}
+          GROUP BY target_user_id, target_character_id, instance_id",
+        placeholders(ids.len()),
+        predicate = suicide_predicate(),
+    ))
+    .bind_all(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .iter()
+        .map(|row| {
+            (
+                int(row, "user_id"),
+                character_id_of(row),
+                int(row, "instance_id"),
+                int(row, "n"),
+            )
+        })
+        .collect())
+}
+
 impl IndexData {
+    /// The archive's boards, narrowed to the same queue the list is.
+    fn all_time_index(&self, queue: Option<&str>) -> Option<AllTime> {
+        let (per, per_class) = self.all_time.fold(queue);
+        if per.is_empty() {
+            return None;
+        }
+        // The archive's boards need the archive's dates: the night rows already
+        // know how many matches each queue ran and when the first one was.
+        let mut matches = 0;
+        let mut since: Option<String> = None;
+        for (date, by_queue) in &self.days {
+            for (code, night) in by_queue {
+                if queue.is_some_and(|asked| code != asked) {
+                    continue;
+                }
+                matches += night.matches;
+                since = Some(match since {
+                    Some(earliest) if earliest <= *date => earliest,
+                    _ => date.clone(),
+                });
+            }
+        }
+
+        // No class list on these rows: over the whole archive nearly everyone has
+        // played all four classes, so the icons say "yes, again" on every line and
+        // the space they take is better spent on the numbers.
+        let boards = boards_for(&per, &self.names, None);
+        let (boards, kd_board, wins_board) = (boards.boards, boards.kd_board, boards.wins_board);
+
+        Some(AllTime {
+            matches,
+            player_count: self.all_time.players(queue).len() as i64,
+            since,
+            boards,
+            kd_board,
+            wins_board,
+            class_boards: class_tabs(&per_class, &self.names),
+        })
+    }
+
     /// The night rows, newest first, optionally narrowed to one queue.
     fn summaries(&self, queue: Option<&str>) -> Vec<ReportSummary> {
         let mut out: Vec<ReportSummary> = self
@@ -885,6 +1210,21 @@ struct Night {
 }
 
 impl Night {
+    /// Fold one set of totals into another — a queue's night into the archive's,
+    /// or a night into the filter the reader asked for.
+    ///
+    /// [`Stats::add`] deliberately stops short of suicides: they come from the
+    /// events rather than from any stat row, so no stint carries them. They are
+    /// carried here instead, which is the one place that knows both sides are
+    /// already complete.
+    fn absorb(&mut self, other: &Night) {
+        self.stats.add(&other.stats);
+        self.stats.suicides += other.stats.suicides;
+        self.games += other.games;
+        self.wins += other.wins;
+        self.seconds += other.seconds;
+    }
+
     fn kd(&self) -> f64 {
         if self.stats.deaths == 0 {
             self.stats.kills as f64
@@ -1091,6 +1431,14 @@ async fn classes(
 /// "self-inflicted": a friendly-fire death nobody was credited for lands here
 /// too. Small enough not to matter, and there is nothing else on the row that
 /// would tell the two apart.
+/// The two event shapes that are a suicide, as a SQL predicate over
+/// `ga_match_events`. See [`suicide_counts`] for what each shape means.
+fn suicide_predicate() -> &'static str {
+    "target_user_id IS NOT NULL
+       AND (event_type = 'DEATH'
+            OR (event_type = 'KILL' AND (COALESCE(flags, 0) & 1) <> 0))"
+}
+
 async fn suicide_counts(
     pool: &SqlitePool,
     ids: &[i64],
@@ -1103,11 +1451,10 @@ async fn suicide_counts(
                 COUNT(*) AS n
            FROM ga_match_events
           WHERE instance_id IN ({})
-            AND target_user_id IS NOT NULL
-            AND (event_type = 'DEATH'
-                 OR (event_type = 'KILL' AND (COALESCE(flags, 0) & 1) <> 0))
+            AND {predicate}
           GROUP BY target_user_id, target_character_id",
-        placeholders(ids.len())
+        placeholders(ids.len()),
+        predicate = suicide_predicate(),
     ))
     .bind_all(ids)
     .fetch_all(pool)
@@ -1402,35 +1749,8 @@ async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>
         .collect();
 
     // ---- leaderboards ----
-    let night_classes: HashMap<i64, Vec<ClassPlay>> = {
-        let mut map: HashMap<i64, Vec<ClassPlay>> = HashMap::new();
-        for class in CLASSES {
-            let Some(by_class) = per_class.get(class) else {
-                continue;
-            };
-            for (user_id, night) in by_class {
-                map.entry(*user_id).or_default().push(ClassPlay {
-                    name: class,
-                    games: night.games,
-                });
-            }
-        }
-        map
-    };
-    let boards = boards_for(&per, &names, Some(&night_classes));
-    let class_boards: Vec<ClassBoards> = CLASSES
-        .iter()
-        .filter_map(|class| {
-            let by_class = per_class.get(class)?;
-            // An empty class gets no tab: the report leaves out what did not
-            // happen rather than celebrating a zero.
-            (!by_class.is_empty()).then(|| ClassBoards {
-                key: class_key(class),
-                label: class,
-                boards: boards_for(by_class, &names, None),
-            })
-        })
-        .collect();
+    let boards = boards_for(&per, &names, Some(&class_plays(&per_class)));
+    let class_boards = class_tabs(&per_class, &names);
 
     let mut players: Vec<PlayerLine> = per
         .iter()
@@ -1565,6 +1885,48 @@ fn class_key(class: &str) -> &'static str {
         "Robotic" => "robotic",
         _ => "assault",
     }
+}
+
+/// Every class a player took into a night, with the games they played on it.
+/// Carried on the overall boards, where "Zipe, 42 kills" is more useful with the
+/// classes behind it.
+fn class_plays(
+    per_class: &BTreeMap<&'static str, BTreeMap<i64, Night>>,
+) -> HashMap<i64, Vec<ClassPlay>> {
+    let mut map: HashMap<i64, Vec<ClassPlay>> = HashMap::new();
+    for class in CLASSES {
+        let Some(by_class) = per_class.get(class) else {
+            continue;
+        };
+        for (user_id, night) in by_class {
+            map.entry(*user_id).or_default().push(ClassPlay {
+                name: class,
+                games: night.games,
+            });
+        }
+    }
+    map
+}
+
+/// One tab per class that was played, each with its own boards. An empty class
+/// gets no tab: the report leaves out what did not happen rather than
+/// celebrating a zero. Shared by a night and by the archive, so the two cannot
+/// disagree about what a class tab is.
+fn class_tabs(
+    per_class: &BTreeMap<&'static str, BTreeMap<i64, Night>>,
+    names: &Names,
+) -> Vec<ClassBoards> {
+    CLASSES
+        .iter()
+        .filter_map(|class| {
+            let by_class = per_class.get(class)?;
+            (!by_class.is_empty()).then(|| ClassBoards {
+                key: class_key(class),
+                label: class,
+                boards: boards_for(by_class, names, None),
+            })
+        })
+        .collect()
 }
 
 /// The leaderboards for one per-player map: the eight stat cards, a K/D board

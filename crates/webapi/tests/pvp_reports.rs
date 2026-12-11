@@ -608,6 +608,90 @@ async fn the_index_lists_the_nights_that_have_a_report() {
 }
 
 #[tokio::test]
+async fn the_index_carries_the_archives_boards() {
+    let harness = Harness::new();
+    let router = harness.build().await;
+
+    let (status, body) = get(&router, "/api/pvp-reports").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Both nights, both queues: the fixture's whole history in one set of cards.
+    let all = &body["all_time"];
+    assert_eq!(
+        all["matches"], 3,
+        "1001 and 1002, and 1006 the night before"
+    );
+    assert_eq!(all["player_count"], 3, "the ghost row is never a player");
+    assert_eq!(all["since"], "2026-11-07");
+
+    let kills = row(all["boards"].as_array().expect("boards"), "Most kills");
+    assert_eq!(kills["key"], "kills");
+    // Zipe's reconnect is summed, and so is every night: 20 + 10 + 12 + 15.
+    assert_eq!(kills["rows"][0]["name"], "Zipe");
+    assert_eq!(kills["rows"][0]["value"], 57.0);
+    assert_eq!(kills["rows"][1]["name"], "Darkviking");
+    assert_eq!(kills["rows"][1]["value"], 17.0);
+    assert_eq!(kills["rows"][2]["value"], 12.0);
+    // No class icons up here: over the archive almost everybody has played every
+    // class, so the row carries no class list at all and the columns stay wide.
+    assert!(
+        kills["rows"][0].get("classes").is_none(),
+        "the archive's rows do not name classes: {}",
+        kills["rows"][0]
+    );
+
+    // Suicides come from the events, as they do in a night's report.
+    let suicides = row(all["boards"].as_array().expect("boards"), "Most suicides");
+    assert_eq!(suicides["rows"][0]["name"], "Darkviking");
+    assert_eq!(suicides["rows"][0]["value"], 2.0);
+    assert_eq!(suicides["rows"][1]["value"], 1.0);
+
+    // Games and wins are counted per match, not per row: Zipe played both merc
+    // matches (one of them twice over, after the reconnect) and the duel.
+    let wins = all["wins_board"].as_array().expect("wins");
+    assert_eq!(wins[0]["name"], "Zipe");
+    assert_eq!(wins[0]["value"], 2.0);
+    // Three games clears the K/D floor, so the board exists: 57 kills to 20 deaths.
+    let kd = all["kd_board"].as_array().expect("kd");
+    assert_eq!(kd[0]["name"], "Zipe");
+    assert_eq!(kd[0]["value"], 2.85);
+
+    // The class tabs, built the same way a night's are.
+    let classes: Vec<&str> = all["class_boards"]
+        .as_array()
+        .expect("class boards")
+        .iter()
+        .filter_map(|group| group["label"].as_str())
+        .collect();
+    assert_eq!(classes, vec!["Assault", "Medic"]);
+    let assault = row(
+        all["class_boards"].as_array().expect("class boards"),
+        "Assault",
+    );
+    assert_eq!(assault["player_count"], 1);
+    assert_eq!(
+        row(
+            assault["boards"].as_array().expect("assault boards"),
+            "Most kills"
+        )["rows"][0]["value"],
+        57.0
+    );
+
+    // The filter the page offers narrows the boards as well as the list: a reader
+    // looking at duels is not shown mercenary totals under the same heading.
+    let (status, duels) = get(&router, "/api/pvp-reports?queue=1v1").await;
+    assert_eq!(status, StatusCode::OK);
+    let all = &duels["all_time"];
+    assert_eq!(all["matches"], 1);
+    assert_eq!(all["player_count"], 2);
+    assert_eq!(all["since"], "2026-11-07");
+    let kills = row(all["boards"].as_array().expect("boards"), "Most kills");
+    assert_eq!(kills["rows"].as_array().expect("rows").len(), 2);
+    assert_eq!(kills["rows"][0]["name"], "Zipe");
+    assert_eq!(kills["rows"][0]["value"], 15.0);
+}
+
+#[tokio::test]
 async fn a_night_adds_up() {
     let harness = Harness::new();
     let router = harness.build().await;
@@ -649,6 +733,11 @@ async fn a_night_adds_up() {
     assert_eq!(top_kills["key"], "kills");
     assert_eq!(top_kills["rows"][0]["name"], "Zipe");
     assert_eq!(top_kills["rows"][0]["value"], zipe_kills as f64);
+    // A night's rows carry the classes behind them: two matches, both Assault.
+    assert_eq!(
+        top_kills["rows"][0]["classes"],
+        serde_json::json!([{ "name": "Assault", "games": 2 }])
+    );
 
     // Beacons get a board of their own; most players never touch one, so they do
     // not get a column in the per-player table either.
@@ -1021,6 +1110,15 @@ async fn an_old_snapshot_without_device_tables_still_reports_the_stats() {
     let suicides = row(body["boards"].as_array().expect("boards"), "Most suicides");
     assert!(suicides["rows"].as_array().expect("rows").is_empty());
     assert_eq!(body["totals"]["suicides"], 0);
+
+    // The index's boards survive it too: everything but the suicides comes from
+    // the stat rows, which an old snapshot still has.
+    let (status, index) = get(&router, "/api/pvp-reports").await;
+    assert_eq!(status, StatusCode::OK);
+    let all = &index["all_time"];
+    assert_eq!(all["matches"], 3);
+    let kills = row(all["boards"].as_array().expect("boards"), "Most kills");
+    assert_eq!(kills["rows"][0]["value"], 57.0);
     assert!(
         !body["highlights"]
             .as_array()

@@ -7,12 +7,15 @@
 	 * would compare jobs, not players. The Overall tab is every stat each player
 	 * earned on any class; a class tab is the same treatment over only what they
 	 * did on that class, and its K/D floor counts games *on that class*.
+	 *
+	 * It takes a `LeaderboardSet` rather than a report, because the index shows
+	 * the same cards over the whole archive instead of over one night.
 	 */
 	import BoardGrid from './BoardGrid.svelte';
 	import ClassIcon from './ClassIcon.svelte';
-	import type { PvpReport } from '$lib/report';
+	import type { LeaderboardSet } from '$lib/report';
 
-	let { report }: { report: PvpReport } = $props();
+	let { report }: { report: LeaderboardSet } = $props();
 
 	let active = $state('overall');
 

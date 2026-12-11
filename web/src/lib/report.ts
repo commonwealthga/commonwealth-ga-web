@@ -253,6 +253,30 @@ export interface PvpReport extends Boards {
 	viewer: number | null;
 }
 
+/**
+ * The pieces the leaderboard section needs: a night's boards, or the whole
+ * archive's. `PvpReport` satisfies it, so the report page and the index render
+ * the same component rather than two that have to be kept alike.
+ */
+export interface LeaderboardSet {
+	player_count: number;
+	boards: Board[];
+	kd_board: BoardRow[];
+	wins_board: BoardRow[];
+	class_boards: ClassBoards[];
+	/** The signed-in reader, so the page can mark their rows. */
+	viewer?: number | null;
+	/** The night's support boards ride on the Medic tab; the archive has none. */
+	devices?: Devices | null;
+}
+
+/** The archive's boards, from the index endpoint's `all_time`. */
+export interface AllTime extends LeaderboardSet {
+	matches: number;
+	/** The first night on record, `YYYY-MM-DD`, so the page can say what "all time" covers. */
+	since: string | null;
+}
+
 export interface ReportSummary {
 	date: string;
 	matches: number;
@@ -273,6 +297,8 @@ export interface ReportIndex {
 	queues: QueueUsed[];
 	reports: ReportSummary[];
 	latest: string | null;
+	/** Every PvP match on record, narrowed by the same queue filter as the list. */
+	all_time: AllTime | null;
 }
 
 /** "1234567" -> "1,234,567". The site's numbers are grouped, never abbreviated. */
