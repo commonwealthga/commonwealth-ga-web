@@ -17,6 +17,11 @@ export interface Stats {
 	obj_points: number;
 	bot_kills: number;
 	beacons_destroyed: number;
+	/**
+	 * Deaths nobody was credited with: a hazard, a fall, or the player's own
+	 * device. Comes from the match events, not from the stat rows.
+	 */
+	suicides: number;
 }
 
 export interface ClassPlay {

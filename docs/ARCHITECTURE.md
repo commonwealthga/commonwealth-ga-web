@@ -129,6 +129,15 @@ support saves, boost drama, the biggest Neutralize Wave and save) come from
 nights simply omit those sections — the report says nothing about gear rather
 than rendering an empty panel that reads as "nobody healed".
 
+One leaderboard is event-only through and through: **Most suicides**. No counter
+in `ga_match_player_stats` knows a death went uncredited, so the board is built
+from two event shapes instead — a `DEATH`, which the game server writes when a
+death is not claimed by a `KILL` within a second (a hazard volume, a fall, splash
+nobody was credited for), and a `KILL` carrying flag bit 1 (`kFlagSelfKill`: your
+own grenade, mine or turret). Both land on the victim's own row, so the board is
+per player and per character — which is what lets a class tab carry it. It is a
+board and not a column: most players never score one.
+
 Queues are reported the way the game names them, not by a list kept here: a
 night carries the queues it actually hosted (`ga_queues.name_msg_id` translated
 through `asm_data_set_msg_translations`), so renaming or adding a queue needs no

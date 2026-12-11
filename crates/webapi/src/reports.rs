@@ -35,6 +35,10 @@
 //! Which queues count is `match_detail::PVP_QUEUES`, the same list the archive's
 //! PvP filter and the match layout use: `merc` (Sunday evenings), `1v1` (the
 //! midweek challenge queue, which in practice runs 6v6) and `beta_pvp`.
+//!
+//! One number does not come from the stat rows at all: the suicide board. No
+//! counter records dying to the map or to your own device, so those come from
+//! the events — see [`suicide_counts`] for what counts and why.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -102,11 +106,17 @@ pub struct Stats {
     /// Nobody touches these most nights, so it gets a board and no column: a
     /// per-player column of zeroes would be the widest, dullest thing on the page.
     pub beacons_destroyed: i64,
+    /// Deaths nobody was credited with: a hazard volume, a fall, or the
+    /// player's own device. No stat row counts these — they come from the
+    /// events, one query per night — so this is the one field [`Stats::add`]
+    /// cannot fill from a stint. Board only, for the same reason as
+    /// `beacons_destroyed`.
+    pub suicides: i64,
 }
 
 impl Stats {
     /// The leaderboard cards, in the order they are shown: (field, label).
-    const BOARDS: [(&'static str, &'static str); 9] = [
+    const BOARDS: [(&'static str, &'static str); 10] = [
         ("kills", "Most kills"),
         ("healing", "Most healing"),
         ("damage_dealt", "Most damage dealt"),
@@ -114,6 +124,9 @@ impl Stats {
         ("assists", "Most assists"),
         ("obj_points", "Most objective points"),
         ("deaths", "Most deaths"),
+        // After deaths, which it overlaps without matching: a player can die to
+        // the map and count here without that death being in `deaths` at all.
+        ("suicides", "Most suicides"),
         ("bot_kills", "Most bot kills"),
         ("beacons_destroyed", "Most beacons destroyed"),
     ];
@@ -129,6 +142,7 @@ impl Stats {
             "obj_points" => self.obj_points,
             "bot_kills" => self.bot_kills,
             "beacons_destroyed" => self.beacons_destroyed,
+            "suicides" => self.suicides,
             // A field this report does not aggregate; zero rather than a guess.
             _ => 0,
         }
@@ -144,6 +158,8 @@ impl Stats {
         self.obj_points += other.obj_points;
         self.bot_kills += other.bot_kills;
         self.beacons_destroyed += other.beacons_destroyed;
+        // Suicides are not a stat row and never arrive through here; whoever
+        // adds them does so from the events (see `suicide_counts`).
     }
 
     /// Whether this row is play rather than bookkeeping. A ghost row has every
@@ -1051,7 +1067,65 @@ async fn classes(
         .collect())
 }
 
-/// Build one night's report, or `None` when no PvP match was played.
+/// Suicides, per player and per character, for one set of matches:
+/// `(user_id, character_id, count)`.
+///
+/// A suicide is a death that the game did not credit to a killer, and the game
+/// server says so in exactly two places, both in `ga_match_events`:
+///
+/// * **`DEATH`** — a player died and no `KILL` claimed the death within a
+///   second. Falling out of the world, a damaging volume, or splash nobody was
+///   credited for; the event carries only the victim, by design.
+/// * **`KILL` with `flags & 1`** (`kFlagSelfKill` in the server's
+///   `MatchStats.hpp`) — the game resolved the killer as the victim: their own
+///   grenade, mine or turret, and fall damage, which the engine routes through
+///   the pawn itself. `actor` and `target` are the same player on these rows,
+///   but the flag is the marker to read: it is what the server sets when it
+///   means "self-inflicted", and it is the only thing that survives a future
+///   change in how the actor is filled in.
+///
+/// Both kinds land on the victim's own row, and a `KILL` consumes the pending
+/// `DEATH` server-side, so a death is never counted twice.
+///
+/// The one caveat is inherited from `DEATH` being "uncredited" rather than
+/// "self-inflicted": a friendly-fire death nobody was credited for lands here
+/// too. Small enough not to matter, and there is nothing else on the row that
+/// would tell the two apart.
+async fn suicide_counts(
+    pool: &SqlitePool,
+    ids: &[i64],
+) -> Result<Vec<(i64, Option<i64>, i64)>, sqlx::Error> {
+    if ids.is_empty() || !table_exists(pool, "ga_match_events").await? {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(&format!(
+        "SELECT target_user_id AS user_id, target_character_id AS character_id,
+                COUNT(*) AS n
+           FROM ga_match_events
+          WHERE instance_id IN ({})
+            AND target_user_id IS NOT NULL
+            AND (event_type = 'DEATH'
+                 OR (event_type = 'KILL' AND (COALESCE(flags, 0) & 1) <> 0))
+          GROUP BY target_user_id, target_character_id",
+        placeholders(ids.len())
+    ))
+    .bind_all(ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .iter()
+        .map(|row| {
+            (
+                int(row, "user_id"),
+                row.try_get::<Option<i64>, _>("character_id").ok().flatten(),
+                int(row, "n"),
+            )
+        })
+        .filter(|(_, _, count)| *count > 0)
+        .collect())
+}
+
 async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>, sqlx::Error> {
     let Some((start, end)) = calendar::bounds(date) else {
         return Ok(None);
@@ -1134,6 +1208,9 @@ async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>
             obj_points: int(row, "obj_points"),
             bot_kills: int(row, "bot_kills"),
             beacons_destroyed: int(row, "beacons_destroyed"),
+            // Not a stat-row column: filled from the events after the roster
+            // is merged, once we know which matches count.
+            suicides: 0,
         };
         if !stats.counts_as_play() {
             continue; // ghost row
@@ -1249,10 +1326,37 @@ async fn build_report(pool: &SqlitePool, date: &str) -> Result<Option<PvpReport>
         }
     }
 
+    // ---- suicides ----
+    // The one number on the page that no stat row carries: nothing in
+    // `ga_match_player_stats` says a death went uncredited, so it has to come
+    // from the events. Attributed per character, which is what lets a class tab
+    // carry the board as well.
+    let played: Vec<i64> = instances.iter().map(|instance| instance.id).collect();
+    for (user_id, character_id, count) in suicide_counts(pool, &played).await? {
+        // A player the roster does not list stays off the report, however they
+        // died: the ghost rows were dropped for a reason, and a board cannot
+        // introduce a name the per-player table does not have.
+        let Some(night) = per.get_mut(&user_id) else {
+            continue;
+        };
+        night.stats.suicides += count;
+        let Some(class) = character_id.and_then(|id| class_of.get(&id).copied()) else {
+            continue; // unknown profile, or no character on the event
+        };
+        if let Some(by_class) = per_class.get_mut(class)
+            && let Some(night) = by_class.get_mut(&user_id)
+        {
+            night.stats.suicides += count;
+        }
+    }
+
     let mut totals = Stats::default();
     for night in per.values() {
         totals.add(&night.stats);
     }
+    // `add` cannot carry them — they are not in any stint — so the night's
+    // suicide total is summed separately rather than silently reading zero.
+    totals.suicides = per.values().map(|night| night.stats.suicides).sum();
     let player_hours = per.values().map(|night| night.seconds).sum::<f64>() / 3600.0;
 
     // ---- matches ----

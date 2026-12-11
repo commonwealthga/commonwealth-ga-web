@@ -449,6 +449,44 @@ impl Harness {
             .expect("event");
         }
 
+        // Deaths that are suicides, plus the deaths that are not: the report
+        // reads them from the events alone, so every shape that must *not*
+        // count is pinned here as well.
+        //
+        //   (id, event, actor, actor char, target, target char, flags)
+        //   20-21: Darkviking died twice with no killer — a hazard, a fall.
+        //   22:    Zipe's own device killed him: flags & 1 is the server's
+        //          "self-inflicted" marker, actor = target.
+        //   23:    an ordinary kill, so a plain KILL is not a suicide.
+        //   24:    a pet kill (flag 2 alone) is not a suicide either.
+        //   25:    a death for the player whose only stat row is a ghost: the
+        //          board must not invent a name the per-player table lacks.
+        for (id, event, actor, actor_char, target, target_char, flags) in [
+            (20_i64, "DEATH", None, None, 2_i64, 20_i64, 0_i64),
+            (21, "DEATH", None, None, 2, 20, 0),
+            (22, "KILL", Some(1_i64), Some(10_i64), 1, 10, 1),
+            (23, "KILL", Some(3), Some(30), 2, 20, 0),
+            (24, "KILL", Some(3), Some(30), 2, 20, 2),
+            (25, "DEATH", None, None, 4, 40, 0),
+        ] {
+            sqlx::query(
+                "INSERT INTO ga_match_events
+                 (id, instance_id, ts, game_time, event_type, actor_user_id,
+                  actor_character_id, target_user_id, target_character_id, flags)
+                 VALUES (?, 1002, 0, 400, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(event)
+            .bind(actor)
+            .bind(actor_char)
+            .bind(target)
+            .bind(target_char)
+            .bind(flags)
+            .execute(&live)
+            .await
+            .expect("death event");
+        }
+
         for statement in statements {
             sqlx::query(statement)
                 .execute(&live)
@@ -670,6 +708,70 @@ async fn a_night_adds_up() {
             .filter_map(Value::as_str)
             .any(|text| text.contains("42 kills")),
         "{first}"
+    );
+}
+
+#[tokio::test]
+async fn suicides_are_the_deaths_nobody_was_credited_with() {
+    let harness = Harness::new();
+    let router = harness.build().await;
+
+    let (status, body) = get(&router, "/api/pvp-reports/2026-11-08").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Two killer-less DEATH events for Darkviking and one self-inflicted KILL
+    // for Zipe. The ordinary kill and the pet kill are kills, not suicides, and
+    // the death recorded for the ghost row's player belongs to nobody the report
+    // lists.
+    let board = row(body["boards"].as_array().expect("boards"), "Most suicides");
+    assert_eq!(board["key"], "suicides");
+    let rows = board["rows"].as_array().expect("rows");
+    assert_eq!(
+        rows.len(),
+        2,
+        "the ghost row's death is not a player: {rows:?}"
+    );
+    assert_eq!(rows[0]["name"], "Darkviking");
+    assert_eq!(rows[0]["value"], 2.0);
+    assert_eq!(rows[1]["name"], "Zipe");
+    assert_eq!(rows[1]["value"], 1.0);
+
+    // Per player, and in the night's totals.
+    let players = body["players"].as_array().expect("players");
+    assert_eq!(row(players, "Darkviking")["suicides"], 2);
+    assert_eq!(row(players, "Zipe")["suicides"], 1);
+    assert_eq!(row(players, "Deadly")["suicides"], 0);
+    assert_eq!(body["totals"]["suicides"], 3);
+
+    // Attributed per character, so a class tab carries the board too: Zipe is
+    // the only Assault, and both Medics are on the Medic tab.
+    let class_boards = body["class_boards"].as_array().expect("class boards");
+    let assault = row(class_boards, "Assault");
+    let assault_suicides = row(
+        assault["boards"].as_array().expect("assault boards"),
+        "Most suicides",
+    );
+    assert_eq!(assault_suicides["rows"][0]["name"], "Zipe");
+    assert_eq!(assault_suicides["rows"][0]["value"], 1.0);
+    let medic = row(class_boards, "Medic");
+    let medic_suicides = row(
+        medic["boards"].as_array().expect("medic boards"),
+        "Most suicides",
+    );
+    assert_eq!(medic_suicides["rows"][0]["name"], "Darkviking");
+    assert_eq!(medic_suicides["rows"][0]["value"], 2.0);
+
+    // The night before had none: the board is there in the payload and empty,
+    // which is how the page knows not to render a card of zeroes.
+    let (status, previous) = get(&router, "/api/pvp-reports/2026-11-07").await;
+    assert_eq!(status, StatusCode::OK);
+    let empty = row(
+        previous["boards"].as_array().expect("boards"),
+        "Most suicides",
+    );
+    assert!(
+        empty["rows"].as_array().expect("rows").is_empty(),
+        "{empty}"
     );
 }
 
@@ -914,6 +1016,11 @@ async fn an_old_snapshot_without_device_tables_still_reports_the_stats() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["devices"], Value::Null);
     assert_eq!(body["match_count"], 2);
+    // Suicides live in the events, so a snapshot without them reports none
+    // rather than failing.
+    let suicides = row(body["boards"].as_array().expect("boards"), "Most suicides");
+    assert!(suicides["rows"].as_array().expect("rows").is_empty());
+    assert_eq!(body["totals"]["suicides"], 0);
     assert!(
         !body["highlights"]
             .as_array()
