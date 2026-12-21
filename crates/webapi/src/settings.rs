@@ -166,6 +166,21 @@ pub async fn send(
     path: &str,
     body: &serde_json::Value,
 ) -> Result<serde_json::Value, SettingsError> {
+    match call(base_url, token, path, body).await? {
+        (200, value) => Ok(value),
+        (400 | 403 | 404, _) => Err(SettingsError::Rejected),
+        _ => Err(SettingsError::Unreachable),
+    }
+}
+
+/// Like [`send`], but hands back the control server's status and JSON body
+/// whatever they are, so a caller can pass a refusal's reason on to the player.
+pub async fn call(
+    base_url: &str,
+    token: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<(u16, serde_json::Value), SettingsError> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let authority = base_url
@@ -214,9 +229,6 @@ pub async fn send(
         .unwrap_or(text.len());
     let body_text = text[body_start..].trim();
 
-    match status {
-        200 => serde_json::from_str(body_text).map_err(|_| SettingsError::Unreachable),
-        400 | 403 | 404 => Err(SettingsError::Rejected),
-        _ => Err(SettingsError::Unreachable),
-    }
+    let value = serde_json::from_str(body_text).unwrap_or(serde_json::Value::Null);
+    Ok((status, value))
 }

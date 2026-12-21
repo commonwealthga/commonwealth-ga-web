@@ -3,6 +3,7 @@
 //! may depend on.
 
 pub mod agents;
+pub mod events;
 
 use axum::Json;
 use axum::extract::State;
@@ -120,6 +121,13 @@ pub fn api() -> Router<Arc<AppState>> {
             get(settings::get).post(settings::set_preference),
         )
         .route("/me/settings/dlc", post(settings::set_dlc))
+        // Community events (captain drafts): state lives on the control server.
+        .route("/events", post(events::create))
+        .route("/events/options", get(events::options))
+        .route("/events/{token}", get(events::get))
+        .route("/events/{token}/stream", get(events::stream))
+        .route("/events/{token}/{action}", post(events::action))
+        .route("/me/event-prefs", get(events::prefs))
         // Unknown paths under the API prefix are a JSON 404 — they must never
         // fall through to the file server and answer a typo with index.html.
         .fallback(|| async { AppError::NotFound("endpoint".to_string()) })

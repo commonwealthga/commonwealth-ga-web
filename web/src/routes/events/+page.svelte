@@ -81,6 +81,9 @@
 		below is in <span class="text-ink">your own timezone</span>, 24-hour. Nothing needs signing up
 		for: turn up and join the queue, or watch for the announcement in Discord.
 	</p>
+	<a href="/events/new" class="label mt-5 inline-block text-ember hover:underline">
+		Organize your own event →
+	</a>
 </header>
 
 <div class="flex flex-col gap-4">

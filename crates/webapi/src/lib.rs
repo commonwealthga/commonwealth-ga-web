@@ -10,6 +10,7 @@ pub mod calendar;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod export;
 pub mod files;
 pub mod guides;
@@ -83,6 +84,8 @@ pub struct AppState {
     /// the process open: a stream that never finishes is why the server ignored
     /// Ctrl-C.
     pub shutdown: broadcast::Sender<()>,
+    /// Shared pollers behind the community-event streams.
+    pub events_hub: events::EventHub,
 }
 
 impl AppState {
@@ -171,6 +174,7 @@ impl AppState {
             site_pool,
             events,
             shutdown,
+            events_hub: events::EventHub::default(),
         })
     }
 }
