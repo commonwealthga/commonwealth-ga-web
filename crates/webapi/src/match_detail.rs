@@ -94,6 +94,9 @@ pub struct MatchDetail {
     pub mmr_engine: Option<String>,
     /// Set when the request carried a session: who is looking, and how they did.
     pub viewer: Option<Viewer>,
+    /// Whether the event log has anything for this match, so the page links
+    /// the timeline only when there is one to show.
+    pub has_timeline: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -320,6 +323,8 @@ pub async fn load(
             })
     });
 
+    let has_timeline = crate::timeline::has_events(live, instance_id).await?;
+
     Ok(Some(MatchDetail {
         instance_id,
         kind,
@@ -342,6 +347,7 @@ pub async fn load(
         balance,
         mmr_engine,
         viewer,
+        has_timeline,
     }))
 }
 
