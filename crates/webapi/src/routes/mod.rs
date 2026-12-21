@@ -93,6 +93,8 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/regions", get(matches::regions))
         // One match in full: scoreboard, and the PvP rating context.
         .route("/matches/{instance_id}", get(matches::detail))
+        // The same match as a timeline of what happened, in order.
+        .route("/matches/{instance_id}/timeline", get(matches::timeline))
         // PvP session reports: the index of nights, and one night in full.
         .route("/pvp-reports", get(reports::index))
         .route("/pvp-reports/{date}", get(reports::report))

@@ -15,6 +15,7 @@ use crate::match_detail;
 use crate::matches::{Filter, Kind, LIMIT_DEFAULT, MatchSummary, PAGE_LIMIT_MAX};
 use crate::regions::Region;
 use crate::routes::auth::current_session;
+use crate::timeline;
 
 #[derive(Debug, Deserialize)]
 pub struct RecentQuery {
@@ -206,4 +207,31 @@ pub async fn detail(
         .ok_or_else(|| AppError::NotFound("match".to_string()))?;
 
     Ok(Json(detail).into_response())
+}
+
+/// `GET /api/matches/{instance_id}/timeline` — one match as a timeline of
+/// events. Same rules as the detail: the snapshot only, a junk id is a 404.
+pub async fn timeline(
+    State(state): State<Arc<AppState>>,
+    Path(raw_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let Some(stats) = state.stats_pool().await else {
+        return Err(AppError::Unavailable("match archive".to_string()));
+    };
+
+    let Ok(instance_id) = raw_id.parse::<i64>() else {
+        return Err(AppError::NotFound("match".to_string()));
+    };
+
+    let viewer = current_session(&state, &headers)
+        .await?
+        .map(|session| session.user_id);
+
+    let timeline = timeline::load(&stats, instance_id, viewer)
+        .await
+        .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?
+        .ok_or_else(|| AppError::NotFound("match".to_string()))?;
+
+    Ok(Json(timeline).into_response())
 }

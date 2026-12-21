@@ -26,6 +26,7 @@ pub mod settings;
 pub mod sitemap;
 pub mod snapshot;
 pub mod status;
+pub mod timeline;
 
 use std::sync::Arc;
 use std::time::Duration;
