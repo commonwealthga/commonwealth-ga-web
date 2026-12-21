@@ -213,7 +213,8 @@ override. Everything else the deployment needs is a repository *variable*.
 
 The last two are optional in the sense that the site still starts without them —
 it just quietly loses a feature, so the deploy warns when either is empty.
-| `/api/matches/{instance_id}` | One match in full: `kind` is `pve` or `pvp`, plus participants, team totals and — for PvP — pre-match MMR and team balance |
+| `/api/matches/{instance_id}` | One match in full: `kind` is `pve` or `pvp`, plus participants, team totals and — for PvP — pre-match MMR and team balance, and `has_timeline` |
+| `/api/matches/{instance_id}/timeline` | The match's event log as readable entries: every kill for PvP; for PvE the moments plus `bot_kills_per_minute` per side |
 | `/api/online-history?days=N` | Hourly peak concurrent players, two parallel arrays |
 | `/api/auth/login` · `/api/auth/logout` · `/api/auth/me` | Sign-in with in-game credentials (see below) |
 | `/api/me/matches` · `/api/me/summary` | The signed-in player's own matches and career totals (401 without a session) |

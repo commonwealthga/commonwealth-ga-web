@@ -102,6 +102,7 @@ fn fixture(with_events: bool) -> Vec<String> {
             (2, 2002, Some(3.0), "JOIN", Some(9), None, Some(2), None, None, None, None, None, 0),
             (3, 2002, Some(69.0), "KILL", Some(7), None, Some(1), Some(8), None, None, Some(2110), None, 4),
             (4, 2002, Some(69.0), "ASSIST", Some(9), None, Some(2), Some(8), None, None, None, Some(3), 0),
+            (15, 2002, Some(69.0), "ASSIST", Some(9), None, Some(2), Some(8), None, None, None, Some(3), 0),
             (5, 2002, None, "KILL", Some(8), None, Some(2), Some(8), None, None, None, None, 1),
             (6, 2002, Some(90.0), "DEVICE_USED", Some(7), None, Some(1), None, None, None, Some(2110), None, 0),
             (7, 2002, Some(91.0), "WEIRD_NEW_TYPE", Some(7), None, Some(1), None, None, None, None, None, 0),
@@ -149,6 +150,12 @@ fn fixture(with_events: bool) -> Vec<String> {
                 opt(detail),
             ));
         }
+        // The kill names the characters played at that moment.
+        sql.push(
+            "UPDATE ga_match_events SET actor_character_id = 70, target_character_id = 80
+              WHERE id = 3"
+                .to_string(),
+        );
     }
     sql
 }
@@ -274,7 +281,13 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
     assert_eq!(entries[2]["t"], 69.0);
     assert_eq!(entries[2]["actor"], json!({"user": 7}));
     assert_eq!(entries[2]["target"], json!({"user": 8}));
-    assert_eq!(entries[2]["device"], "Plasma Rifle");
+    assert_eq!(
+        entries[2]["device"],
+        json!({"id": 2110, "name": "Plasma Rifle"})
+    );
+    // The classes played at that moment, for the icons beside the names.
+    assert_eq!(entries[2]["classes"], json!({"7": "Assault", "8": "Medic"}));
+    assert!(entries[0].get("classes").is_none());
     assert_eq!(entries[2]["assists"], json!([9]));
     assert_eq!(entries[2]["carrier"], true);
     assert_eq!(entries[2]["self_kill"], false);
@@ -296,6 +309,8 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
     assert_eq!(timeline["players"]["9"]["name"], "Nine");
     assert_eq!(timeline["players"]["9"]["task_force"], 2);
     assert_eq!(timeline["players"]["7"]["name"], "Seven");
+    assert_eq!(timeline["players"]["7"]["class"], "Assault");
+    assert!(timeline["players"]["9"]["class"].is_null());
     assert_eq!(timeline["players"]["8"]["task_force"], 2);
 
     assert!(timeline["bot_kills_per_minute"].is_null());

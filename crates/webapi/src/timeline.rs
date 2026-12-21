@@ -50,6 +50,15 @@ pub struct Timeline {
 pub struct PlayerRef {
     pub name: String,
     pub task_force: Option<i64>,
+    /// Their most-played class in the match, when they have a scoreboard row.
+    pub class: Option<String>,
+}
+
+/// A device an entry names: the id is what the page's icon is keyed by.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Device {
+    pub id: i64,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,6 +74,10 @@ pub struct Entry {
     pub t: f64,
     #[serde(flatten)]
     pub event: Event,
+    /// The class each player in this entry was playing at that moment, when
+    /// the event recorded it — players swap mid-match, so this beats `players`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub classes: BTreeMap<i64, String>,
 }
 
 /// Who did something: a player (by id, named in `players`) or a bot (named).
@@ -81,7 +94,7 @@ pub enum Event {
     Kill {
         actor: Option<Actor>,
         target: Actor,
-        device: Option<String>,
+        device: Option<Device>,
         assists: Vec<i64>,
         self_kill: bool,
         /// The pet that landed the kill, when it was one.
@@ -128,17 +141,17 @@ pub enum Event {
     Savior {
         actor: i64,
         target: Option<Actor>,
-        device: Option<String>,
+        device: Option<Device>,
     },
     Cleanse {
         actor: i64,
         target: Option<Actor>,
-        device: Option<String>,
+        device: Option<Device>,
     },
     BoostOverwrite {
         actor: i64,
         owner: Option<i64>,
-        device: Option<String>,
+        device: Option<Device>,
         wasted_seconds: i64,
     },
     Command {
@@ -158,6 +171,8 @@ struct EventRow {
     actor_bot: Option<i64>,
     actor_tf: Option<i64>,
     target_user: Option<i64>,
+    actor_character: Option<i64>,
+    target_character: Option<i64>,
     target_bot: Option<i64>,
     target_tf: Option<i64>,
     owner_user: Option<i64>,
@@ -192,8 +207,12 @@ impl Names {
             .unwrap_or_else(|| "a bot".to_string())
     }
 
-    fn device(&self, id: Option<i64>) -> Option<String> {
-        id.and_then(|id| self.devices.get(&id).cloned())
+    fn device(&self, id: Option<i64>) -> Option<Device> {
+        let id = id?;
+        Some(Device {
+            id,
+            name: self.devices.get(&id)?.clone(),
+        })
     }
 }
 
@@ -236,6 +255,7 @@ pub async fn load(
                 PlayerRef {
                     name: p.player.clone(),
                     task_force: p.task_force,
+                    class: p.classes.first().cloned(),
                 },
             )
         })
@@ -292,6 +312,7 @@ async fn load_rows(
     let rows = sqlx::query(&format!(
         "SELECT id, CAST(COALESCE(game_time, ts - ?) AS REAL) AS t, event_type,
                 actor_user_id, actor_bot_id, actor_task_force,
+                actor_character_id, target_character_id,
                 target_user_id, target_bot_id, target_task_force,
                 owner_user_id, device_id, detail, flags
            FROM ga_match_events
@@ -316,6 +337,8 @@ async fn load_rows(
             actor_user: opt(row, "actor_user_id"),
             actor_bot: opt(row, "actor_bot_id"),
             actor_tf: opt(row, "actor_task_force"),
+            actor_character: opt(row, "actor_character_id"),
+            target_character: opt(row, "target_character_id"),
             target_user: opt(row, "target_user_id"),
             target_bot: opt(row, "target_bot_id"),
             target_tf: opt(row, "target_task_force"),
@@ -338,6 +361,8 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
         bots.extend(row.actor_bot);
         bots.extend(row.target_bot);
         devices.extend(row.device);
+        characters.extend(row.actor_character);
+        characters.extend(row.target_character);
         match row.kind.as_str() {
             "KILL" if row.flags & 2 != 0 => bots.extend(row.detail),
             "DEPLOYABLE_DESTROYED" => deployables.extend(row.detail),
@@ -493,6 +518,7 @@ async fn add_missing_players(
                     .cloned()
                     .unwrap_or_else(|| "Unknown player".to_string()),
                 task_force,
+                class: None,
             },
         );
     }
@@ -512,7 +538,12 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
     let mut assists: HashMap<i64, Vec<i64>> = HashMap::new();
     for row in rows.iter().filter(|row| row.kind == "ASSIST") {
         if let (Some(kill), Some(user)) = (row.detail, row.actor_user) {
-            assists.entry(kill).or_default().push(user);
+            // The server can name one player twice (damage assist and last
+            // healer); an assist list names each player once.
+            let list = assists.entry(kill).or_default();
+            if !list.contains(&user) {
+                list.push(user);
+            }
         }
     }
 
@@ -650,7 +681,25 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
             }
             _ => continue,
         };
-        entries.push(Entry { t: row.t, event });
+        let mut classes = BTreeMap::new();
+        let mut note = |user: Option<i64>, character: Option<i64>| {
+            if let (Some(user), Some(class)) = (user, character.and_then(|c| names.classes.get(&c)))
+            {
+                classes.insert(user, class.clone());
+            }
+        };
+        if row.kind == "CLASS_CHANGE" {
+            // The class switched to, not the one left behind.
+            note(row.actor_user, row.detail);
+        } else {
+            note(row.actor_user, row.actor_character);
+        }
+        note(row.target_user, row.target_character);
+        entries.push(Entry {
+            t: row.t,
+            event,
+            classes,
+        });
     }
     entries
 }
@@ -689,6 +738,8 @@ mod tests {
             kind: kind.to_string(),
             actor_user: Some(7),
             actor_bot: None,
+            actor_character: None,
+            target_character: None,
             actor_tf: Some(1),
             target_user: None,
             target_bot: None,

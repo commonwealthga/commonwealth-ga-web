@@ -15,6 +15,14 @@ export type Actor = { user: number } | { bot: string };
 export interface PlayerRef {
 	name: string;
 	task_force: number | null;
+	/** Most-played class in the match; null without a scoreboard row. */
+	class: string | null;
+}
+
+/** A device an entry names; `id` keys its icon in `/ga-icons/device-icons/`. */
+export interface Device {
+	id: number;
+	name: string;
 }
 
 export type TimelineEvent =
@@ -22,7 +30,7 @@ export type TimelineEvent =
 			type: 'kill';
 			actor: Actor | null;
 			target: Actor;
-			device: string | null;
+			device: Device | null;
 			assists: number[];
 			self_kill: boolean;
 			pet: string | null;
@@ -38,18 +46,22 @@ export type TimelineEvent =
 	| { type: 'beacon_destroyed'; actor: number; owner: number | null }
 	| { type: 'beacon_spawn'; actor: number; owner: number | null }
 	| { type: 'deployable_destroyed'; actor: number; owner: number | null; deployable: string | null }
-	| { type: 'savior'; actor: number; target: Actor | null; device: string | null }
-	| { type: 'cleanse'; actor: number; target: Actor | null; device: string | null }
+	| { type: 'savior'; actor: number; target: Actor | null; device: Device | null }
+	| { type: 'cleanse'; actor: number; target: Actor | null; device: Device | null }
 	| {
 			type: 'boost_overwrite';
 			actor: number;
 			owner: number | null;
-			device: string | null;
+			device: Device | null;
 			wasted_seconds: number;
 	  }
 	| { type: 'command'; actor: number; command: string; target: Actor | null };
 
-export type TimelineEntry = { t: number } & TimelineEvent;
+export type TimelineEntry = {
+	t: number;
+	/** User id -> the class they were playing at that moment, when recorded. */
+	classes?: Record<string, string>;
+} & TimelineEvent;
 
 export interface MinuteBucket {
 	minute: number;

@@ -9,6 +9,8 @@
 	 */
 	import { page } from '$app/stores';
 	import BotKillChart from '$lib/components/BotKillChart.svelte';
+	import ClassIcon from '$lib/components/report/ClassIcon.svelte';
+	import DeviceIcon from '$lib/components/report/DeviceIcon.svelte';
 	import Panel from '$lib/components/Panel.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 	import {
@@ -16,6 +18,7 @@
 		fetchTimeline,
 		usersIn,
 		type Actor,
+		type Device,
 		type Timeline,
 		type TimelineEntry
 	} from '$lib/timeline';
@@ -64,6 +67,40 @@
 
 	const isUser = (actor: Actor | null): actor is { user: number } =>
 		actor !== null && 'user' in actor;
+	type Look = { glyph: string; marker: string; row: string };
+
+	/**
+	 * How each kind of entry looks: a marker on the rail and a row style.
+	 * Fighting is loud, comings and goings are quiet, and the rest sits in
+	 * between, so a long match can be skimmed for the parts that mattered.
+	 */
+	const LOOKS: Record<TimelineEntry['type'], Look> = {
+		kill: { glyph: '✕', marker: 'border-ember/70 text-ember', row: 'text-ink' },
+		death: { glyph: '✝', marker: 'border-red/70 text-red', row: 'text-ink' },
+		join: { glyph: '+', marker: 'border-line text-faint', row: 'text-sm text-faint' },
+		leave: { glyph: '−', marker: 'border-line text-faint', row: 'text-sm text-faint' },
+		team_change: { glyph: '⇄', marker: 'border-steel/60 text-steel', row: 'text-dim' },
+		class_change: { glyph: '⇄', marker: 'border-steel/60 text-steel', row: 'text-dim' },
+		autobalance: { glyph: '⚖', marker: 'border-steel/60 text-steel', row: 'text-dim' },
+		objective_captured: {
+			glyph: '◆',
+			marker: 'border-amber/70 bg-amber/10 text-amber',
+			row: 'text-ink'
+		},
+		beacon_destroyed: { glyph: '◆', marker: 'border-amber/70 text-amber', row: 'text-ink' },
+		beacon_spawn: { glyph: '◇', marker: 'border-amber/50 text-amber', row: 'text-dim' },
+		deployable_destroyed: { glyph: '▲', marker: 'border-line-hi text-dim', row: 'text-dim' },
+		savior: { glyph: '✚', marker: 'border-steel/70 text-steel', row: 'text-ink' },
+		cleanse: { glyph: '✚', marker: 'border-steel/50 text-steel', row: 'text-dim' },
+		boost_overwrite: { glyph: '⤫', marker: 'border-line-hi text-faint', row: 'text-dim' },
+		command: { glyph: '⌘', marker: 'border-line-hi text-faint', row: 'text-dim' }
+	};
+
+	const minuteOf = (t: number) => Math.floor(t / 60);
+
+	/** A heading goes before the first entry of each minute, the first included. */
+	const newMinute = (entries: TimelineEntry[], i: number) =>
+		i === 0 || minuteOf(entries[i].t) !== minuteOf(entries[i - 1].t);
 </script>
 
 <svelte:head>
@@ -75,100 +112,112 @@
 	/>
 </svelte:head>
 
-{#snippet player(id: number | null)}
+{#snippet player(id: number | null, entry: TimelineEntry)}
 	{#if id === null}
 		<span class="text-dim">someone</span>
 	{:else}
 		{@const ref = timeline?.players[String(id)]}
-		<a
-			href="/agents/{id}"
-			class="{tone(ref?.task_force)} transition-colors hover:underline"
-			>{ref?.name ?? 'Unknown player'}</a
+		{@const cls = entry.classes?.[String(id)] ?? ref?.class}
+		<span class="whitespace-nowrap"
+			>{#if cls}<ClassIcon name={cls} size={18} />{' '}{/if}<a
+				href="/agents/{id}"
+				class="{tone(ref?.task_force)} transition-colors hover:underline"
+				>{ref?.name ?? 'Unknown player'}</a
+			></span
 		>
 	{/if}
 {/snippet}
 
-{#snippet who(actor: Actor | null)}
+{#snippet who(actor: Actor | null, entry: TimelineEntry)}
 	{#if actor === null}
 		<span class="text-dim">something</span>
 	{:else if isUser(actor)}
-		{@render player(actor.user)}
+		{@render player(actor.user, entry)}
 	{:else}
 		<span class="text-dim">{actor.bot}</span>
 	{/if}
 {/snippet}
 
-{#snippet possessive(id: number | null)}
+{#snippet possessive(id: number | null, entry: TimelineEntry)}
 	{#if id === null}
 		<span class="text-dim">an enemy</span>'s
 	{:else}
-		{@render player(id)}'s
+		{@render player(id, entry)}'s
 	{/if}
 {/snippet}
 
-{#snippet using(device: string | null)}
-	{#if device}<span class="text-faint"> with {device}</span>{/if}
+{#snippet gear(device: Device)}
+	<span class="whitespace-nowrap"
+		><DeviceIcon deviceId={device.id} size={20} />{' '}{device.name}</span
+	>
+{/snippet}
+
+{#snippet using(device: Device | null)}
+	{#if device}{' '}<span class="text-faint">with {@render gear(device)}</span>{/if}
+{/snippet}
+
+{#snippet weapon(device: Device | null)}
+	{#if device}{' '}<span
+			class="ml-1 inline-flex items-center gap-1 border border-line-hi px-1.5 text-sm leading-6 text-dim"
+			>{@render gear(device)}</span
+		>{/if}
 {/snippet}
 
 {#snippet sentence(entry: TimelineEntry)}
 	{#if entry.type === 'kill'}
 		{#if entry.self_kill && isUser(entry.target)}
-			{@render player(entry.target.user)} killed themselves{@render using(entry.device)}
+			{@render player(entry.target.user, entry)} killed themselves{@render weapon(entry.device)}
 		{:else}
-			{@render who(entry.actor)}
-			{#if entry.pet}<span class="text-faint">'s {entry.pet}</span>{/if}
-			killed {@render who(entry.target)}{@render using(entry.device)}
+			{@render who(entry.actor, entry)}{#if entry.pet}<span class="text-faint">'s {entry.pet}</span
+				>{/if}{' '}killed {@render who(entry.target, entry)}{@render weapon(entry.device)}
 		{/if}
 		{#if entry.assists.length > 0}
-			<span class="text-faint">
-				— assist:
-				{#each entry.assists as id, i (id)}{#if i > 0},
-					{/if}{@render player(id)}{/each}
-			</span>
+			{' '}<span class="text-faint"
+				>— assist: {#each entry.assists as id, i (i)}{#if i > 0}{', '}{/if}{@render player(id, entry)}{/each}</span
+			>
 		{/if}
 		{#if entry.carrier}
-			<span class="label ml-1 border border-amber/50 px-1 text-amber">beacon carrier</span>
+			{' '}<span class="label ml-1 border border-red/60 bg-red/10 px-1 text-red">beacon carrier</span>
 		{/if}
 	{:else if entry.type === 'death'}
-		{@render player(entry.target)} died
+		{@render player(entry.target, entry)} died
 	{:else if entry.type === 'join'}
-		{@render player(entry.actor)} <span class="text-dim">joined</span>
+		{@render player(entry.actor, entry)} <span class="text-dim">joined</span>
 	{:else if entry.type === 'leave'}
-		{@render player(entry.actor)} <span class="text-dim">left</span>
+		{@render player(entry.actor, entry)} <span class="text-dim">left</span>
 	{:else if entry.type === 'team_change'}
-		{@render player(entry.actor)} switched to the {entry.team}
+		{@render player(entry.actor, entry)} switched to the {entry.team}
 	{:else if entry.type === 'class_change'}
-		{@render player(entry.actor)} switched class{#if entry.class}&nbsp;to {entry.class}{/if}
+		{@render player(entry.actor, entry)} switched class{#if entry.class}&nbsp;to {entry.class}{/if}
 	{:else if entry.type === 'autobalance'}
 		<span class="text-dim"
 			>Teams auto-balanced{#if entry.moved > 0}&nbsp;— {entry.moved}
 				{entry.moved === 1 ? 'player' : 'players'} moved{/if}</span
 		>
 	{:else if entry.type === 'objective_captured'}
-		{#each entry.players as id, i (id)}{#if i > 0},
-			{/if}{@render player(id)}{/each} captured an objective
+		{#each entry.players as id, i (i)}{#if i > 0}{', '}{/if}{@render player(id, entry)}{/each}{' '}captured
+		an objective
 	{:else if entry.type === 'beacon_destroyed'}
-		{@render player(entry.actor)} destroyed {@render possessive(entry.owner)} beacon
+		{@render player(entry.actor, entry)} destroyed {@render possessive(entry.owner, entry)} beacon
 	{:else if entry.type === 'beacon_spawn'}
-		{@render player(entry.actor)} spawned at {@render possessive(entry.owner)} beacon
+		{@render player(entry.actor, entry)} spawned at {@render possessive(entry.owner, entry)} beacon
 	{:else if entry.type === 'deployable_destroyed'}
-		{@render player(entry.actor)} destroyed {@render possessive(entry.owner)}
+		{@render player(entry.actor, entry)} destroyed {@render possessive(entry.owner, entry)}
 		{entry.deployable ?? 'deployable'}
 	{:else if entry.type === 'savior'}
-		{@render player(entry.actor)} saved
-		{#if entry.target && isUser(entry.target) && entry.target.user === entry.actor}themselves{:else}{@render who(
-				entry.target
-			)}{/if}{@render using(entry.device)}
+		{@render player(entry.actor, entry)} saved
+		{#if entry.target && isUser(entry.target) && entry.target.user === entry.actor}themselves{:else}{@render who(entry.target, entry)}{/if}{@render using(entry.device)}
 	{:else if entry.type === 'cleanse'}
-		{@render player(entry.actor)} cleansed {@render who(entry.target)}{@render using(entry.device)}
+		{@render player(entry.actor, entry)} cleansed {@render who(entry.target, entry)}{@render using(entry.device)}
 	{:else if entry.type === 'boost_overwrite'}
-		{@render player(entry.actor)} overwrote {@render possessive(entry.owner)}
-		{entry.device ?? 'boost'}
-		{#if entry.wasted_seconds > 0}<span class="text-faint">({entry.wasted_seconds}s wasted)</span
+		{@render player(entry.actor, entry)} overwrote {@render possessive(entry.owner, entry)}
+		{#if entry.device}{@render gear(entry.device)}{:else}boost{/if}
+		{#if entry.wasted_seconds > 0}{' '}<span class="text-faint"
+				>({entry.wasted_seconds}s wasted)</span
 			>{/if}
 	{:else if entry.type === 'command'}
-		{@render player(entry.actor)} used <code class="text-amber">{entry.command}</code>
-		{#if entry.target}<span class="text-faint">on</span> {@render who(entry.target)}{/if}
+		{@render player(entry.actor, entry)} used <code class="text-amber">{entry.command}</code>
+		{#if entry.target}{' '}<span class="text-faint">on</span> {@render who(entry.target, entry)}{/if}
 	{/if}
 {/snippet}
 
@@ -231,20 +280,36 @@
 			<p class="text-sm leading-relaxed text-dim">No timeline was recorded for this match.</p>
 		</Panel>
 	{:else}
-		<ol class="border-l border-line">
+		<ol class="relative">
+			<!-- The rail the markers sit on. -->
+			<div class="absolute top-0 bottom-0 left-[5.5rem] w-px bg-line/70" aria-hidden="true"></div>
 			{#each timeline.entries as entry, i (i)}
+				{@const look = LOOKS[entry.type]}
+				{#if newMinute(timeline.entries, i)}
+					<li class="relative z-10 flex items-center gap-4 pt-8 pb-3">
+						<span class="h-px flex-1 bg-line"></span>
+						<h2 class="heading px-2 text-3xl tracking-[0.08em] text-ink tabular-nums">
+							{minuteOf(entry.t)}:00
+						</h2>
+						<span class="h-px flex-1 bg-line"></span>
+					</li>
+				{/if}
 				<li
-					class="flex gap-4 border-l-2 py-1.5 pr-2 pl-3 text-sm leading-relaxed {mine(
+					class="relative flex items-start gap-3 py-1.5 pr-2 text-base leading-relaxed {mine(
 						entry,
 						timeline.viewer
 					)
-						? 'border-ember bg-ember/10'
-						: 'border-transparent'}"
+						? 'bg-ember/10 shadow-[inset_2px_0_0_var(--color-ember)]'
+						: ''}"
 				>
-					<span class="w-14 shrink-0 text-right font-mono text-faint tabular-nums"
+					<span class="w-16 shrink-0 pt-0.5 text-right font-mono text-sm text-faint tabular-nums"
 						>{clock(entry.t)}</span
 					>
-					<span class="text-ink">{@render sentence(entry)}</span>
+					<span
+						class="relative z-10 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border bg-void text-sm leading-none {look.marker}"
+						title={entry.type.replace('_', ' ')}>{look.glyph}</span
+					>
+					<span class="min-w-0 {look.row}">{@render sentence(entry)}</span>
 				</li>
 			{/each}
 		</ol>
