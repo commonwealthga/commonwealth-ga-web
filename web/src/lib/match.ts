@@ -93,6 +93,8 @@ export interface MatchDetail {
 	/** Which rating engine rated this match; null when it was not rated. */
 	mmr_engine: string | null;
 	viewer: Viewer | null;
+	/** Whether the match recorded events, i.e. whether a timeline page exists. */
+	has_timeline: boolean;
 }
 
 export async function fetchMatchDetail(instanceId: string | number): Promise<MatchDetail> {

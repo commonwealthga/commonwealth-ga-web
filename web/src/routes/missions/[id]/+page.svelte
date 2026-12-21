@@ -150,6 +150,16 @@
 				{/if}
 			{/if}
 		</div>
+
+		{#if detail.has_timeline}
+			<p class="mt-5">
+				<a
+					href="/missions/{detail.instance_id}/timeline"
+					class="label border border-line-hi px-3 py-1.5 text-ember transition-colors hover:border-ember hover:text-amber"
+					>Timeline — what happened, minute by minute →</a
+				>
+			</p>
+		{/if}
 	</header>
 
 	{#if detail.kind === 'pvp'}

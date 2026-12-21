@@ -1,0 +1,111 @@
+/**
+ * Shapes returned by `/api/matches/{instance_id}/timeline`.
+ *
+ * The server has already decided what is worth showing: PvP lists every kill,
+ * PvE lists the moments and counts bot kills per minute instead
+ * (`bot_kills_per_minute`). Every entry names players by user id; `players`
+ * carries their names and sides, so rendering needs no further lookups.
+ */
+
+import type { MatchKind } from '$lib/match';
+
+/** A player (named in `players`) or a bot (named inline). */
+export type Actor = { user: number } | { bot: string };
+
+export interface PlayerRef {
+	name: string;
+	task_force: number | null;
+}
+
+export type TimelineEvent =
+	| {
+			type: 'kill';
+			actor: Actor | null;
+			target: Actor;
+			device: string | null;
+			assists: number[];
+			self_kill: boolean;
+			pet: string | null;
+			carrier: boolean;
+	  }
+	| { type: 'death'; target: number }
+	| { type: 'join'; actor: number }
+	| { type: 'leave'; actor: number }
+	| { type: 'team_change'; actor: number; team: string }
+	| { type: 'class_change'; actor: number; class: string | null }
+	| { type: 'autobalance'; moved: number }
+	| { type: 'objective_captured'; players: number[] }
+	| { type: 'beacon_destroyed'; actor: number; owner: number | null }
+	| { type: 'beacon_spawn'; actor: number; owner: number | null }
+	| { type: 'deployable_destroyed'; actor: number; owner: number | null; deployable: string | null }
+	| { type: 'savior'; actor: number; target: Actor | null; device: string | null }
+	| { type: 'cleanse'; actor: number; target: Actor | null; device: string | null }
+	| {
+			type: 'boost_overwrite';
+			actor: number;
+			owner: number | null;
+			device: string | null;
+			wasted_seconds: number;
+	  }
+	| { type: 'command'; actor: number; command: string; target: Actor | null };
+
+export type TimelineEntry = { t: number } & TimelineEvent;
+
+export interface MinuteBucket {
+	minute: number;
+	/** Task force (as a string key) -> bot kills that minute. */
+	kills: Record<string, number>;
+}
+
+export interface Timeline {
+	instance_id: number;
+	kind: MatchKind;
+	map_name: string;
+	map_label: string | null;
+	queue_label: string | null;
+	outcome: string | null;
+	winning_task_force: number | null;
+	duration_seconds: number | null;
+	players: Record<string, PlayerRef>;
+	entries: TimelineEntry[];
+	bot_kills_per_minute: MinuteBucket[] | null;
+	/** The signed-in user, when there is one. */
+	viewer: number | null;
+}
+
+export async function fetchTimeline(instanceId: string | number): Promise<Timeline> {
+	const response = await fetch(`/api/matches/${instanceId}/timeline`, {
+		headers: { accept: 'application/json' },
+		credentials: 'same-origin'
+	});
+	if (!response.ok) {
+		throw new Error(
+			response.status === 404 ? 'This match is not in the archive.' : `unavailable (${response.status})`
+		);
+	}
+	return (await response.json()) as Timeline;
+}
+
+/** Game time as `m:ss` (or `h:mm:ss` past the hour). */
+export function clock(seconds: number): string {
+	const total = Math.max(0, Math.floor(seconds));
+	const h = Math.floor(total / 3600);
+	const m = Math.floor((total % 3600) / 60);
+	const s = String(total % 60).padStart(2, '0');
+	return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** Every user id an entry involves — how the page finds the viewer's moments. */
+export function usersIn(entry: TimelineEntry): number[] {
+	const ids: number[] = [];
+	const add = (value: Actor | number | null | undefined) => {
+		if (typeof value === 'number') ids.push(value);
+		else if (value && 'user' in value) ids.push(value.user);
+	};
+	if ('actor' in entry) add(entry.actor);
+	if ('target' in entry) add(entry.target);
+	if ('owner' in entry) add(entry.owner);
+	if (entry.type === 'kill') entry.assists.forEach((id) => ids.push(id));
+	if (entry.type === 'objective_captured') entry.players.forEach((id) => ids.push(id));
+	return ids;
+}
