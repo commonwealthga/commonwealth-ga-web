@@ -76,6 +76,8 @@ fn fixture(with_events: bool) -> Vec<String> {
          VALUES (1, 2001, '1P_CPLab01_P', 'TgGame.TgGame_Mission', 1700000000, 1700000600,
                  'ATTACKERS_WIN', 1, 1),
                 (2, 2002, '1P_CPLab01_P', 'TgGame.TgGame_Mission', 1700001000, 1700001600,
+                 'ATTACKERS_WIN', 1, 2),
+                (3, 2003, 'Push_Dust_P', 'TgGame.TgGame_Escort', 1700000000, 1700000600,
                  'ATTACKERS_WIN', 1, 2)",
         // PvE: both on the attackers. PvP: 7 attacks, 8 defends; 9 has no row.
         "INSERT INTO ga_match_player_stats
@@ -125,6 +127,13 @@ fn fixture(with_events: bool) -> Vec<String> {
             (17, 2002, Some(120.0), "CLEANSE", Some(8), None, Some(2), Some(9), None, None, Some(2376), Some(58), 2),
             (18, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(8), None, None, Some(3642), Some(55), 1),
             (19, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(9), None, None, Some(3642), Some(55), 1),
+            // Two capturers on one point at one moment: one capture.
+            (40, 2002, Some(140.2), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
+            (41, 2002, Some(140.2), "OBJECTIVE_CAPTURED", Some(8), None, Some(2), None, None, None, None, Some(60), 0),
+            // Push: the escort objective reports a capture every tick, so none show.
+            (42, 2003, Some(5.0), "JOIN", Some(7), None, Some(1), None, None, None, None, None, 0),
+            (43, 2003, Some(90.0), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
+            (44, 2003, Some(90.25), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
             // PvE
             (20, 2001, Some(5.0), "JOIN", Some(7), None, Some(1), None, None, None, None, None, 0),
             (21, 2001, Some(10.0), "KILL", Some(7), None, Some(1), None, Some(1300), None, None, None, 0),
@@ -289,6 +298,7 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
             "kill",
             "cleanse",
             "neutralize",
+            "objective_captured",
         ]
     );
     let entries = &timeline["entries"];
@@ -341,6 +351,8 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
         ])
     );
 
+    assert_eq!(entries[11]["players"], json!([7, 8]));
+
     // A player with no scoreboard row is still named, on the side they played.
     assert_eq!(timeline["players"]["9"]["name"], "Nine");
     assert_eq!(timeline["players"]["9"]["task_force"], 2);
@@ -378,6 +390,15 @@ async fn a_pve_timeline_keeps_the_moments_and_counts_the_bots() {
             {"minute": 3, "kills": {}},
         ])
     );
+}
+
+#[tokio::test]
+async fn a_push_match_leaves_out_objective_captures() {
+    let harness = Harness::new();
+    let router = harness.build(true).await;
+    let (status, timeline, _) = get(&router, "/api/matches/2003/timeline").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(types(&timeline), ["join"]);
 }
 
 #[tokio::test]

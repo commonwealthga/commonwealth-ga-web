@@ -26,6 +26,11 @@ use crate::match_detail;
 /// read and only meaningful to the analyst views.
 const NEVER_SHOWN: [&str; 2] = ["DEVICE_USED", "BOOST_APPLY"];
 
+/// Push maps. Their escort objective reports a capture on almost every stats
+/// tick while the payload moves (hundreds of rows a match), so captures there
+/// say nothing and are left out.
+const ESCORT_GAME_MODE: &str = "TgGame.TgGame_Escort";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Timeline {
     pub instance_id: i64,
@@ -283,7 +288,8 @@ pub async fn load(
         .collect();
     add_missing_players(pool, &rows, &mut players).await?;
 
-    let entries = build_entries(&rows, &names, pvp);
+    let escort = detail.game_mode == ESCORT_GAME_MODE;
+    let entries = build_entries(&rows, &names, pvp, escort);
     let bot_kills_per_minute = (!pvp).then(|| bucket_bot_kills(&rows));
 
     Ok(Some(Timeline {
@@ -573,7 +579,7 @@ fn actor_of(user: Option<i64>, bot: Option<i64>, names: &Names) -> Option<Actor>
     }
 }
 
-fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
+fn build_entries(rows: &[EventRow], names: &Names, pvp: bool, escort: bool) -> Vec<Entry> {
     // Assists name their kill by row id; fold them in, in the order recorded.
     let mut assists: HashMap<i64, Vec<i64>> = HashMap::new();
     for row in rows.iter().filter(|row| row.kind == "ASSIST") {
@@ -732,6 +738,9 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
                 moved: row.detail.unwrap_or(0).max(0),
             },
             "OBJECTIVE_CAPTURED" => {
+                if escort {
+                    continue;
+                }
                 let Some(actor) = actor_user else {
                     continue;
                 };
@@ -862,7 +871,7 @@ mod tests {
         later.actor_user = Some(9);
         let rows = [row(1, 10.1, "OBJECTIVE_CAPTURED"), second, later];
 
-        let entries = build_entries(&rows, &Names::default(), true);
+        let entries = build_entries(&rows, &Names::default(), true, false);
         assert_eq!(entries.len(), 2);
         let Event::ObjectiveCaptured { players } = &entries[0].event else {
             panic!("capture");
@@ -873,7 +882,7 @@ mod tests {
     #[test]
     fn commands_read_as_the_chat_command_typed() {
         let rows = [row(1, 1.0, "CMD_DEPLOYFRIEND"), row(2, 2.0, "CMD_")];
-        let entries = build_entries(&rows, &Names::default(), false);
+        let entries = build_entries(&rows, &Names::default(), false, false);
         assert_eq!(entries.len(), 1);
         let Event::Command { command, .. } = &entries[0].event else {
             panic!("command");
