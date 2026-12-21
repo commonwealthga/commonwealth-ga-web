@@ -39,6 +39,8 @@ export interface EventSnapshot {
 	map_mode: 'rotation' | 'random';
 	pinned_map_game_id: number | null;
 	maps: number[];
+	/** Position in `maps` of the map played next in rotation. */
+	next_map_index: number;
 	map_details: MapDetail[];
 	team_cap: number;
 	team_mmr: { '1': number; '2': number };

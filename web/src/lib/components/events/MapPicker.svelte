@@ -23,6 +23,11 @@
 	let open = $state<Record<number, boolean>>({});
 
 	const selected = $derived(event.maps);
+	/** The map that plays next: the rotation's position, or a one-off pick in random mode. */
+	const nextId = $derived(
+		event.pinned_map_game_id ??
+			(event.map_mode === 'rotation' ? (selected[event.next_map_index] ?? null) : null)
+	);
 	const info = $derived(
 		new Map(
 			(options?.map_groups ?? []).flatMap((g) =>
@@ -88,7 +93,7 @@
 				<li class="flex items-center gap-3 border border-line/60 bg-panel-hi/40 px-3 py-1.5">
 					<span class="label w-5 text-faint">{i + 1}</span>
 					<span class="text-ink">{nameOf(id)}</span>
-					{#if event.pinned_map_game_id === id}<span class="label ml-auto text-ember">Next</span>{/if}
+					{#if nextId === id}<span class="label ml-auto text-ember">Next</span>{/if}
 				</li>
 			{/each}
 		</ol>
@@ -205,7 +210,7 @@
 							class="group flex cursor-grab items-center gap-2 border px-3 py-1.5 transition active:cursor-grabbing
 								{over === `sel:${id}` && drag
 								? 'border-t-2 border-ember bg-ember/10'
-								: event.pinned_map_game_id === id
+								: nextId === id
 									? 'border-ember/70 bg-panel-hi'
 									: 'border-line/70 bg-panel-hi/50 hover:border-ember/70'}"
 							draggable="true"
@@ -224,13 +229,13 @@
 								<span class="label ml-1 text-faint">{info.get(id)?.group ?? ''}</span>
 							</span>
 							<button
-								class="label border px-2 py-0.5 {event.pinned_map_game_id === id
+								class="label border px-2 py-0.5 {nextId === id
 									? 'border-ember text-ember'
 									: 'border-line text-dim hover:border-ember hover:text-ember'}"
-								title={event.pinned_map_game_id === id ? 'Playing next (click to undo)' : 'Play this one next'}
-								onclick={() => onpin(event.pinned_map_game_id === id ? 0 : id)}
+								title={nextId === id ? event.map_mode === 'random' ? 'Playing next (click to undo)' : 'Playing next' : 'Play this one next'}
+								onclick={() => onpin(nextId === id && event.map_mode === "random" ? 0 : id)}
 							>
-								{event.pinned_map_game_id === id ? '▶ Next' : '▶'}
+								{nextId === id ? '▶ Next' : '▶'}
 							</button>
 							<button
 								class="text-faint hover:text-red"
