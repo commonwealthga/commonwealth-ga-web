@@ -98,6 +98,22 @@
 
 	const minuteOf = (t: number) => Math.floor(t / 60);
 
+	/**
+	 * Space before an entry, from the time since the previous one: a burst of
+	 * events stays tight, a lull opens up. Square-root and capped, so the shape
+	 * of the match shows without a minute of quiet becoming a page of nothing.
+	 */
+	const GAP_PX_PER_ROOT_SECOND = 8;
+	const GAP_PX_MAX = 64;
+	/** Lulls at least this long get their length written on the rail. */
+	const QUIET_LABEL_SECONDS = 15;
+
+	const gapBefore = (entries: TimelineEntry[], i: number) =>
+		i === 0 ? 0 : Math.max(0, entries[i].t - entries[i - 1].t);
+
+	const spaceFor = (gap: number) =>
+		gap < 1 ? 0 : Math.min(GAP_PX_MAX, Math.round(GAP_PX_PER_ROOT_SECOND * Math.sqrt(gap)));
+
 	/** A heading goes before the first entry of each minute, the first included. */
 	const newMinute = (entries: TimelineEntry[], i: number) =>
 		i === 0 || minuteOf(entries[i].t) !== minuteOf(entries[i - 1].t);
@@ -285,8 +301,20 @@
 			<div class="absolute top-0 bottom-0 left-[5.5rem] w-px bg-line/70" aria-hidden="true"></div>
 			{#each timeline.entries as entry, i (i)}
 				{@const look = LOOKS[entry.type]}
+				{@const gap = gapBefore(timeline.entries, i)}
+				{@const space = spaceFor(gap)}
+				{#if space > 0}
+					<li class="relative" style="height: {space}px" aria-hidden="true">
+						{#if gap >= QUIET_LABEL_SECONDS}
+							<span
+								class="absolute top-1/2 left-[6.5rem] -translate-y-1/2 text-xs text-faint/70 tabular-nums"
+								>{Math.round(gap)}s</span
+							>
+						{/if}
+					</li>
+				{/if}
 				{#if newMinute(timeline.entries, i)}
-					<li class="relative z-10 flex items-center gap-4 pt-8 pb-3">
+					<li class="relative z-10 flex items-center gap-4 pt-4 pb-3">
 						<span class="h-px flex-1 bg-line"></span>
 						<h2 class="heading px-2 text-3xl tracking-[0.08em] text-ink tabular-nums">
 							{minuteOf(entry.t)}:00
@@ -295,7 +323,7 @@
 					</li>
 				{/if}
 				<li
-					class="relative flex items-start gap-3 py-1.5 pr-2 text-base leading-relaxed {mine(
+					class="relative flex items-start gap-3 py-0.5 pr-2 text-base leading-relaxed {mine(
 						entry,
 						timeline.viewer
 					)
