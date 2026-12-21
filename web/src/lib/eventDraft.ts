@@ -35,8 +35,7 @@ export interface EventSnapshot {
 	creator_user_id: number;
 	organizers: number[];
 	captains: { '1': number | null; '2': number | null };
-	first_pick_slot: 1 | 2;
-	turn: 1 | 2 | null;
+	last_pick: { user_id: number; slot: 1 | 2; by: number | null } | null;
 	map_mode: 'rotation' | 'random';
 	pinned_map_game_id: number | null;
 	maps: number[];

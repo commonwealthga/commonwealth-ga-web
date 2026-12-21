@@ -21,7 +21,7 @@ use crate::routes::auth::current_session;
 const ACTIONS: [(&str, &str); 8] = [
     ("signup", "/event/signup"),
     ("withdraw", "/event/withdraw"),
-    ("captains", "/event/captains"),
+    ("captain", "/event/captain"),
     ("move", "/event/move"),
     ("reset", "/event/reset"),
     ("settings", "/event/settings"),
