@@ -117,3 +117,15 @@ export const isOrganizer = (e: EventSnapshot, user: number | null) =>
 
 export const captainSlot = (e: EventSnapshot, user: number | null): 0 | 1 | 2 =>
 	user === null ? 0 : e.captains['1'] === user ? 1 : e.captains['2'] === user ? 2 : 0;
+
+/** Class profile ids as the game reports them for a logged-in character. */
+const CLASS_BY_PROFILE: Record<number, (typeof CLASSES)[number]> = {
+	680: 'Assault',
+	567: 'Medic',
+	681: 'Recon',
+	679: 'Robotic'
+};
+
+/** The class a player is on right now, or null when offline or unknown. */
+export const currentClass = (p: Pick<EventPlayer, 'online' | 'profile_id'>) =>
+	p.online ? (CLASS_BY_PROFILE[p.profile_id] ?? null) : null;

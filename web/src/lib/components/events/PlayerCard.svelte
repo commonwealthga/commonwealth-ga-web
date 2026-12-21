@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { classesOf, type EventPlayer } from '$lib/eventDraft';
+	import ClassIcon from '$lib/components/report/ClassIcon.svelte';
+	import { classesOf, currentClass, type EventPlayer } from '$lib/eventDraft';
 
 	let {
 		player,
@@ -24,6 +25,7 @@
 	} = $props();
 
 	const classes = $derived(classesOf(player.classes_mask));
+	const playing = $derived(currentClass(player));
 	const mmrTitle = $derived(
 		Object.entries(player.mmr)
 			.map(([name, value]) => `${name} ${value}`)
@@ -55,10 +57,24 @@
 				{player.username}
 			</a>
 			{#if captain}<span class="label text-amber">Captain</span>{/if}
+			{#if playing}
+				<span
+					class="inline-flex items-center gap-1 border border-ember/60 bg-ember/10 px-1.5 text-[0.7rem] leading-5 text-ember"
+					title={`Playing ${playing} right now`}
+				>
+					<ClassIcon name={playing} size={16} />{playing}
+				</span>
+			{/if}
 		</div>
 		<div class="mt-1 flex flex-wrap gap-1">
 			{#each classes as name (name)}
-				<span class="border border-line px-1.5 text-[0.7rem] leading-5 text-dim">{name}</span>
+				<span
+					class="inline-flex items-center gap-1 border px-1.5 text-[0.7rem] leading-5 {name === playing
+						? 'border-ember/60 text-ink'
+						: 'border-line text-dim'}"
+				>
+					<ClassIcon {name} size={13} />{name}
+				</span>
 			{/each}
 			{#if player.point_tank}
 				<span class="border border-steel/60 px-1.5 text-[0.7rem] leading-5 text-steel">Point tank</span>
