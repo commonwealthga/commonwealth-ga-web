@@ -40,7 +40,8 @@ fn fixture(with_events: bool) -> Vec<String> {
                                  desc_msg_id INTEGER, location_value_id INTEGER)",
         "CREATE TABLE map_game_info (map_name TEXT, friendly_name_msg_id INTEGER)",
         "CREATE TABLE asm_data_set_msg_translations (msg_id INTEGER, message TEXT)",
-        "CREATE TABLE asm_data_set_valid_values (value_id INTEGER, text_msg_translated TEXT)",
+        "CREATE TABLE asm_data_set_valid_values (value_id INTEGER, text_msg_id INTEGER,
+                                                 text_msg_translated TEXT)",
         "CREATE TABLE asm_data_set_bots (bot_id INTEGER, name_msg_id INTEGER)",
         "CREATE TABLE asm_data_set_items (item_id INTEGER, name_msg_id INTEGER)",
         "CREATE TABLE asm_data_set_deployables (deployable_id INTEGER, name_msg_translated TEXT)",
@@ -57,10 +58,15 @@ fn fixture(with_events: bool) -> Vec<String> {
         "INSERT INTO ga_queues VALUES (1, 'umax', 100, 0, 0), (2, 'merc', 110, 0, 0)",
         "INSERT INTO asm_data_set_msg_translations VALUES
              (100, 'Ultra Max Security'), (110, 'Mercenary'), (300, 'Lab'),
-             (500, 'Minion Android'), (600, 'Plasma Rifle')",
+             (500, 'Minion Android'), (600, 'Plasma Rifle'),
+             (610, 'Neutralize Wave'), (620, 'Purge Grenade'), (950, 'Regeneration')",
         "INSERT INTO map_game_info VALUES ('1P_CPLab01_P', 300)",
         "INSERT INTO asm_data_set_bots VALUES (1300, 500)",
-        "INSERT INTO asm_data_set_items VALUES (2110, 600)",
+        "INSERT INTO asm_data_set_items VALUES (2110, 600), (3642, 610), (2376, 620)",
+        // A cleanse names what it removed by valid-value id: translated via the
+        // message table when there is one, else the inline text.
+        "INSERT INTO asm_data_set_valid_values VALUES
+             (55, 950, NULL), (56, NULL, 'Burning'), (58, NULL, 'Slow')",
         "INSERT INTO asm_data_set_deployables VALUES (61, 'Medical Station')",
         "INSERT INTO ga_users VALUES (7, 'Seven'), (8, 'Eight'), (9, 'Nine')",
         "INSERT INTO ga_characters VALUES (70, 7, 680), (80, 8, 567)",
@@ -113,6 +119,12 @@ fn fixture(with_events: bool) -> Vec<String> {
             (12, 2002, Some(101.0), "TEAM_CHANGE", Some(9), None, Some(2), None, None, None, None, Some(1), 0),
             (13, 2002, Some(110.0), "KILL", Some(7), None, Some(1), None, Some(1300), None, None, None, 0),
             (14, 2002, Some(111.0), "KILL", None, Some(1300), Some(2), None, Some(1300), None, None, None, 0),
+            // A grenade curing one teammate of two debuffs, then one Neutralize
+            // Wave stripping a buff off two enemies in the same cast.
+            (16, 2002, Some(120.0), "CLEANSE", Some(8), None, Some(2), Some(9), None, None, Some(2376), Some(56), 1),
+            (17, 2002, Some(120.0), "CLEANSE", Some(8), None, Some(2), Some(9), None, None, Some(2376), Some(58), 2),
+            (18, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(8), None, None, Some(3642), Some(55), 1),
+            (19, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(9), None, None, Some(3642), Some(55), 1),
             // PvE
             (20, 2001, Some(5.0), "JOIN", Some(7), None, Some(1), None, None, None, None, None, 0),
             (21, 2001, Some(10.0), "KILL", Some(7), None, Some(1), None, Some(1300), None, None, None, 0),
@@ -156,6 +168,8 @@ fn fixture(with_events: bool) -> Vec<String> {
               WHERE id = 3"
                 .to_string(),
         );
+        // A bot that belonged to a player (a turret, a drone) names its owner.
+        sql.push("UPDATE ga_match_events SET owner_user_id = 8 WHERE id = 13".to_string());
     }
     sql
 }
@@ -273,6 +287,8 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
             "autobalance",
             "team_change",
             "kill",
+            "cleanse",
+            "neutralize",
         ]
     );
     let entries = &timeline["entries"];
@@ -304,6 +320,26 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
 
     // PvP keeps a bot kill, and drops a bot killing a bot.
     assert_eq!(entries[8]["target"], json!({"bot": "Minion Android"}));
+    assert_eq!(entries[8]["owner"], 8);
+    // A player victim has no owner.
+    assert!(entries[2]["owner"].is_null());
+
+    // A cure says what it cured; one cast is one entry.
+    assert_eq!(entries[9]["actor"], 8);
+    assert_eq!(entries[9]["device"]["name"], "Purge Grenade");
+    assert_eq!(
+        entries[9]["effects"],
+        json!([{"target": {"user": 9}, "removed": ["Burning", "Slow"]}])
+    );
+    // Neutralize Wave strips enemy buffs: not a cleanse, and it names the buff.
+    assert_eq!(entries[10]["actor"], 7);
+    assert_eq!(
+        entries[10]["effects"],
+        json!([
+            {"target": {"user": 8}, "removed": ["Regeneration"]},
+            {"target": {"user": 9}, "removed": ["Regeneration"]},
+        ])
+    );
 
     // A player with no scoreboard row is still named, on the side they played.
     assert_eq!(timeline["players"]["9"]["name"], "Nine");

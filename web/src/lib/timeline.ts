@@ -19,6 +19,13 @@ export interface PlayerRef {
 	class: string | null;
 }
 
+/** What one cleanse-type cast took off one pawn. */
+export interface Removed {
+	target: Actor | null;
+	/** Effect names, e.g. `Burning`; empty when unknown. */
+	removed: string[];
+}
+
 /** A device an entry names; `id` keys its icon in `/ga-icons/device-icons/`. */
 export interface Device {
 	id: number;
@@ -35,6 +42,8 @@ export type TimelineEvent =
 			self_kill: boolean;
 			pet: string | null;
 			carrier: boolean;
+			/** The player a bot victim belonged to (turret, drone), when recorded. */
+			owner: number | null;
 	  }
 	| { type: 'death'; target: number }
 	| { type: 'join'; actor: number }
@@ -47,7 +56,8 @@ export type TimelineEvent =
 	| { type: 'beacon_spawn'; actor: number; owner: number | null }
 	| { type: 'deployable_destroyed'; actor: number; owner: number | null; deployable: string | null }
 	| { type: 'savior'; actor: number; target: Actor | null; device: Device | null }
-	| { type: 'cleanse'; actor: number; target: Actor | null; device: Device | null }
+	| { type: 'cleanse'; actor: number; device: Device | null; effects: Removed[] }
+	| { type: 'neutralize'; actor: number; device: Device | null; effects: Removed[] }
 	| {
 			type: 'boost_overwrite';
 			actor: number;
@@ -118,6 +128,8 @@ export function usersIn(entry: TimelineEntry): number[] {
 	if ('target' in entry) add(entry.target);
 	if ('owner' in entry) add(entry.owner);
 	if (entry.type === 'kill') entry.assists.forEach((id) => ids.push(id));
+	if (entry.type === 'cleanse' || entry.type === 'neutralize')
+		entry.effects.forEach((effect) => add(effect.target));
 	if (entry.type === 'objective_captured') entry.players.forEach((id) => ids.push(id));
 	return ids;
 }

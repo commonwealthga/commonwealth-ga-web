@@ -101,6 +101,9 @@ pub enum Event {
         pet: Option<String>,
         /// The victim was carrying their team's beacon.
         carrier: bool,
+        /// The player a bot victim belonged to (a turret, a drone), when the
+        /// server recorded it.
+        owner: Option<i64>,
     },
     Death {
         target: i64,
@@ -143,10 +146,17 @@ pub enum Event {
         target: Option<Actor>,
         device: Option<Device>,
     },
+    /// A teammate cured of debuffs; one cast is one entry.
     Cleanse {
         actor: i64,
-        target: Option<Actor>,
         device: Option<Device>,
+        effects: Vec<Removed>,
+    },
+    /// Neutralize Wave: the same event as a cure, but it strips *enemy* buffs.
+    Neutralize {
+        actor: i64,
+        device: Option<Device>,
+        effects: Vec<Removed>,
     },
     BoostOverwrite {
         actor: i64,
@@ -159,6 +169,15 @@ pub enum Event {
         command: String,
         target: Option<Actor>,
     },
+}
+
+/// What one cleanse-type cast took off one pawn.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Removed {
+    pub target: Option<Actor>,
+    /// Effect names (the game's own categories, e.g. `Burning`); empty when
+    /// the snapshot cannot name them.
+    pub removed: Vec<String>,
 }
 
 /// One `ga_match_events` row, as much of it as the timeline reads.
@@ -197,6 +216,8 @@ struct Names {
     devices: HashMap<i64, String>,
     deployables: HashMap<i64, String>,
     classes: HashMap<i64, String>,
+    /// Effect categories a cleanse removed, by valid-value id.
+    effects: HashMap<i64, String>,
 }
 
 impl Names {
@@ -357,6 +378,7 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
     let mut devices = HashSet::new();
     let mut deployables = HashSet::new();
     let mut characters = HashSet::new();
+    let mut effect_ids = HashSet::new();
     for row in rows {
         bots.extend(row.actor_bot);
         bots.extend(row.target_bot);
@@ -366,6 +388,7 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
         match row.kind.as_str() {
             "KILL" if row.flags & 2 != 0 => bots.extend(row.detail),
             "DEPLOYABLE_DESTROYED" => deployables.extend(row.detail),
+            "CLEANSE" => effect_ids.extend(row.detail),
             "CLASS_CHANGE" => characters.extend(row.detail),
             _ => {}
         }
@@ -402,6 +425,23 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
         )
         .await?,
         classes: HashMap::new(),
+        // The same naming the PvP reports use. An older snapshot whose table
+        // lacks a column leaves effects unnamed rather than failing the page.
+        effects: lookup(
+            pool,
+            "asm_data_set_valid_values",
+            "SELECT vv.value_id AS id,
+                    MIN(COALESCE(mt.message, vv.text_msg_translated)) AS name
+               FROM asm_data_set_valid_values vv
+               LEFT JOIN asm_data_set_msg_translations mt ON mt.msg_id = vv.text_msg_id
+              WHERE vv.value_id IN ({ids}) GROUP BY vv.value_id",
+            &effect_ids,
+        )
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "timeline: cleanse effects left unnamed");
+            HashMap::new()
+        }),
     };
 
     if !characters.is_empty() && table_exists(pool, "ga_characters").await? {
@@ -576,6 +616,11 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
                         .then(|| row.detail.map(|bot| names.bot(bot)))
                         .map(|name| name.unwrap_or_else(|| "a pet".to_string())),
                     carrier: row.flags & 4 != 0,
+                    owner: row
+                        .target_user
+                        .is_none()
+                        .then_some(row.owner_user)
+                        .flatten(),
                 }
             }
             "DEATH" => match row.target_user {
@@ -630,11 +675,50 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
                         target: actor_of(row.target_user, row.target_bot, names),
                         device: names.device(row.device),
                     },
-                    "CLEANSE" if pvp => Event::Cleanse {
-                        actor,
-                        target: actor_of(row.target_user, row.target_bot, names),
-                        device: names.device(row.device),
-                    },
+                    "CLEANSE" if pvp => {
+                        let device = names.device(row.device);
+                        let neutralize = device
+                            .as_ref()
+                            .is_some_and(|d| d.name == crate::reports::NEUTRALIZE_DEVICE);
+                        let target = actor_of(row.target_user, row.target_bot, names);
+                        let effect = row.detail.and_then(|d| names.effects.get(&d).cloned());
+                        // One cast emits a row per pawn and category at the same
+                        // instant: fold them into the entry just made for it.
+                        if let Some(last) = entries.last_mut()
+                            && last.t == row.t
+                            && matches!(last.event, Event::Neutralize { .. }) == neutralize
+                            && let Event::Cleanse {
+                                actor: a,
+                                device: d,
+                                effects,
+                            }
+                            | Event::Neutralize {
+                                actor: a,
+                                device: d,
+                                effects,
+                            } = &mut last.event
+                            && *a == actor
+                            && d.as_ref().map(|d| d.id) == row.device
+                        {
+                            add_removed(effects, target, effect);
+                            continue;
+                        }
+                        let mut effects = Vec::new();
+                        add_removed(&mut effects, target, effect);
+                        if neutralize {
+                            Event::Neutralize {
+                                actor,
+                                device,
+                                effects,
+                            }
+                        } else {
+                            Event::Cleanse {
+                                actor,
+                                device,
+                                effects,
+                            }
+                        }
+                    }
                     "BOOST_OVERWRITE" if pvp => Event::BoostOverwrite {
                         actor,
                         owner: row.owner_user,
@@ -702,6 +786,25 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool) -> Vec<Entry> {
         });
     }
     entries
+}
+
+/// Add one removed effect to a cast's list, one row per target, each name once.
+fn add_removed(effects: &mut Vec<Removed>, target: Option<Actor>, effect: Option<String>) {
+    let index = match effects.iter().position(|e| e.target == target) {
+        Some(index) => index,
+        None => {
+            effects.push(Removed {
+                target,
+                removed: Vec::new(),
+            });
+            effects.len() - 1
+        }
+    };
+    if let Some(effect) = effect
+        && !effects[index].removed.contains(&effect)
+    {
+        effects[index].removed.push(effect);
+    }
 }
 
 /// PvE: player kills of bots, per whole minute of game time and per side of

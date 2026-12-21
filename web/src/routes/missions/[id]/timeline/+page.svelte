@@ -92,6 +92,7 @@
 		deployable_destroyed: { glyph: '▲', marker: 'border-line-hi text-dim', row: 'text-dim' },
 		savior: { glyph: '✚', marker: 'border-steel/70 text-steel', row: 'text-ink' },
 		cleanse: { glyph: '✚', marker: 'border-steel/50 text-steel', row: 'text-dim' },
+		neutralize: { glyph: '⊘', marker: 'border-ember/50 text-ember', row: 'text-dim' },
 		boost_overwrite: { glyph: '⤫', marker: 'border-line-hi text-faint', row: 'text-dim' },
 		command: { glyph: '⌘', marker: 'border-line-hi text-faint', row: 'text-dim' }
 	};
@@ -185,7 +186,10 @@
 			{@render player(entry.target.user, entry)} killed themselves{@render weapon(entry.device)}
 		{:else}
 			{@render who(entry.actor, entry)}{#if entry.pet}<span class="text-faint">'s {entry.pet}</span
-				>{/if}{' '}killed {@render who(entry.target, entry)}{@render weapon(entry.device)}
+				>{/if}{' '}killed {#if entry.owner !== null && !isUser(entry.target)}{@render possessive(
+					entry.owner,
+					entry
+				)}{' '}{/if}{@render who(entry.target, entry)}{@render weapon(entry.device)}
 		{/if}
 		{#if entry.assists.length > 0}
 			{' '}<span class="text-faint"
@@ -223,8 +227,15 @@
 	{:else if entry.type === 'savior'}
 		{@render player(entry.actor, entry)} saved
 		{#if entry.target && isUser(entry.target) && entry.target.user === entry.actor}themselves{:else}{@render who(entry.target, entry)}{/if}{@render using(entry.device)}
-	{:else if entry.type === 'cleanse'}
-		{@render player(entry.actor, entry)} cleansed {@render who(entry.target, entry)}{@render using(entry.device)}
+	{:else if entry.type === 'cleanse' || entry.type === 'neutralize'}
+		{@render player(entry.actor, entry)}
+		{entry.type === 'cleanse' ? 'cleansed' : 'stripped'}
+		{#each entry.effects as effect, i (i)}{#if i > 0}{'; '}{/if}{#if entry.type === 'cleanse' && effect.target && isUser(effect.target) && effect.target.user === entry.actor}themselves{:else}{@render who(
+					effect.target,
+					entry
+				)}{/if}{#if effect.removed.length > 0}{' '}of <span class="text-ink"
+					>{effect.removed.join(', ')}</span
+				>{/if}{/each}{@render weapon(entry.device)}
 	{:else if entry.type === 'boost_overwrite'}
 		{@render player(entry.actor, entry)} overwrote {@render possessive(entry.owner, entry)}
 		{#if entry.device}{@render gear(entry.device)}{:else}boost{/if}

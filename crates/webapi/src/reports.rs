@@ -82,7 +82,7 @@ const NEUTRALIZE_MIN_NIGHT_STRIPS: i64 = 60;
 /// The cleanse-type device that removes *enemy* buffs. Every other cleansing
 /// device cures a teammate's debuffs; same event, opposite playstyle, so the
 /// report splits them.
-const NEUTRALIZE_DEVICE: &str = "Neutralize Wave";
+pub(crate) const NEUTRALIZE_DEVICE: &str = "Neutralize Wave";
 
 /// Devices whose protection is the caster's own rather than delivered to the
 /// team: the assault's own boost has never recorded a boost target, while the
