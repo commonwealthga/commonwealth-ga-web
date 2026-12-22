@@ -261,6 +261,45 @@ async fn map_entry(live: &SqlitePool, map_game_id: i64) -> Value {
     })
 }
 
+/// The active events `user_id` organizes, newest first.
+///
+/// Read from the live file: the snapshot would miss an event just created.
+pub async fn organized_by(state: &AppState, user_id: i64) -> Result<Value, AppError> {
+    let live = state
+        .live_pool
+        .as_ref()
+        .ok_or_else(|| AppError::Unavailable("live game database".to_string()))?;
+    let rows = sqlx::query(
+        "SELECT e.token, e.title, e.state, q.name_msg_id,
+                (SELECT COUNT(*) FROM ga_event_signups s WHERE s.event_id = e.id) AS players
+           FROM ga_event_organizers o
+           JOIN ga_events e ON e.id = o.event_id
+           LEFT JOIN ga_queues q ON q.queue_id = e.queue_id
+          WHERE o.user_id = ? AND e.state != 'ended'
+          ORDER BY e.created_at DESC, e.id DESC",
+    )
+    .bind(user_id)
+    .fetch_all(live)
+    .await
+    .map_err(|e| AppError::Internal(e.into()))?;
+
+    let mut events = Vec::new();
+    for row in &rows {
+        let label = match row.try_get::<i64, _>("name_msg_id") {
+            Ok(id) => translate(live, id).await,
+            Err(_) => None,
+        };
+        events.push(json!({
+            "token": row.try_get::<String, _>("token").unwrap_or_default(),
+            "title": row.try_get::<String, _>("title").unwrap_or_default(),
+            "state": row.try_get::<String, _>("state").unwrap_or_default(),
+            "queue_label": label.unwrap_or_default(),
+            "players": row.try_get::<i64, _>("players").unwrap_or(0),
+        }));
+    }
+    Ok(json!({ "events": events }))
+}
+
 /// Everything the create/settings forms offer: event-capable queues, the PvP
 /// maps grouped by gameplay type, and the class list.
 pub async fn options(state: &AppState) -> Result<Value, AppError> {

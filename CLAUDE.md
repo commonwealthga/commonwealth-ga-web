@@ -30,7 +30,8 @@ CI (`.github/workflows/ci.yml`) runs all of the above.
   from those session rows, so they must stay; only the addresses go.
   Login and player settings deliberately stay on the live DB — a five-minute-old
   copy would reject an account registered since, and would show a toggle you
-  just flipped as un-flipped.
+  just flipped as un-flipped. The list of events you organize is live for the
+  same reason: it must include the one you just created.
 - **`/files/*` is a public contract.** Restored-map archives the launcher
   downloads; the URLs outlive any reimplementation. Served from `WEB_FILES_DIR`,
   read from disk per request, so files can be added or replaced without a

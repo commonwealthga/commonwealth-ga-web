@@ -81,6 +81,20 @@ export const fetchPrefs = () =>
 		json<{ classes_mask: number; point_tank: boolean; paingunner: boolean }>(r)
 	);
 
+export interface MyEvent {
+	token: string;
+	title: string;
+	state: 'open' | 'picking';
+	queue_label: string;
+	players: number;
+}
+
+/** The active events the signed-in player organizes, newest first. */
+export const fetchMyEvents = () =>
+	fetch('/api/me/events')
+		.then((r) => json<{ events: MyEvent[] }>(r))
+		.then((r) => r.events);
+
 export const createEvent = (title: string, queue_id: number) =>
 	fetch('/api/events', {
 		method: 'POST',

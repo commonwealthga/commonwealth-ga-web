@@ -222,6 +222,42 @@ async fn an_assigned_class_is_relayed_and_sets_the_effective_mmr() {
 }
 
 #[tokio::test]
+async fn my_events_are_the_active_ones_i_organize_newest_first() {
+    let dir = TempDir::new().expect("dir");
+    // No control server: the list is read from the database.
+    let (app, cookie) = build(&dir, None).await;
+    let live = db::open_read_write(&dir.path().join("server.db"), 1)
+        .await
+        .expect("live");
+    for sql in [
+        "CREATE TABLE ga_queues (queue_id INTEGER PRIMARY KEY, name_msg_id INTEGER)",
+        "CREATE TABLE ga_events (id INTEGER PRIMARY KEY, token TEXT, title TEXT, state TEXT, queue_id INTEGER, created_at INTEGER)",
+        "CREATE TABLE ga_event_organizers (event_id INTEGER, user_id INTEGER)",
+        "CREATE TABLE ga_event_signups (event_id INTEGER, user_id INTEGER)",
+        "INSERT INTO ga_queues VALUES (7, 3)",
+        "INSERT INTO ga_events VALUES (1, 'old', 'Old', 'open', 7, 10), (2, 'new', 'New', 'picking', 7, 20),
+            (3, 'done', 'Done', 'ended', 7, 30), (4, 'theirs', 'Theirs', 'open', 7, 40)",
+        "INSERT INTO ga_event_organizers VALUES (1, 7), (2, 7), (3, 7), (4, 8)",
+        "INSERT INTO ga_event_signups VALUES (2, 7), (2, 8), (4, 7)",
+    ] {
+        sqlx::query(sql).execute(&live).await.expect("events");
+    }
+    live.close().await;
+
+    let (status, _) = request(&app, "GET", "/api/me/events", None, "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, reply) = request(&app, "GET", "/api/me/events", Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        reply["events"],
+        json!([
+            {"token": "new", "title": "New", "state": "picking", "queue_label": "Arena", "players": 2},
+            {"token": "old", "title": "Old", "state": "open", "queue_label": "Arena", "players": 0},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn a_refusal_keeps_its_status_and_reason() {
     let dir = TempDir::new().expect("dir");
     let (url, _) = fake_control(vec![(

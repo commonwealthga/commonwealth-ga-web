@@ -130,6 +130,7 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/events/{token}/stream", get(events::stream))
         .route("/events/{token}/{action}", post(events::action))
         .route("/me/event-prefs", get(events::prefs))
+        .route("/me/events", get(events::mine))
         // Unknown paths under the API prefix are a JSON 404 — they must never
         // fall through to the file server and answer a typo with index.html.
         .fallback(|| async { AppError::NotFound("endpoint".to_string()) })

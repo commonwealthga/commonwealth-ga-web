@@ -87,6 +87,11 @@ pub async fn prefs(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Ap
     })
 }
 
+pub async fn mine(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult<Response> {
+    let user = user_id(&state, &headers).await?;
+    Ok(Json(events::organized_by(&state, user).await?).into_response())
+}
+
 pub async fn action(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
