@@ -183,13 +183,18 @@ pub async fn enrich(state: &AppState, mut snap: Value) -> Value {
             }
             player["mmr"] = Value::Object(by_class);
 
-            // The class they are on now, else the best of the ones they ticked.
+            // The class they were assigned, else the one they are on now, else
+            // the best of the ones they ticked.
+            let assigned = player["assigned_class"].as_i64().unwrap_or(0);
             let mask = player["classes_mask"].as_i64().unwrap_or(0);
             let profile = player["profile_id"].as_i64().unwrap_or(0);
             let current = CLASS_PROFILE_IDS.iter().position(|id| *id == profile);
-            let effective = match current {
-                Some(bit) if player["online"] == json!(true) => rating_of(class_name(bit)),
-                _ => (0..4)
+            let planned = (0..4)
+                .find(|bit| assigned == 1 << bit)
+                .or_else(|| current.filter(|_| player["online"] == json!(true)));
+            let effective = match planned {
+                Some(bit) => rating_of(class_name(bit)),
+                None => (0..4)
                     .filter(|bit| mask & (1 << bit) != 0)
                     .map(|bit| rating_of(class_name(bit)))
                     .fold(None, |best: Option<f64>, r| {

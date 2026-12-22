@@ -124,6 +124,13 @@
 		return p.slot === 0 || p.slot === 3 || p.slot === mySlot;
 	}
 
+	/** The card's class slots are clickable only when this returns a handler. */
+	function assigner(p: EventPlayer) {
+		if (!live || !(organizer || (mySlot !== 0 && p.slot === mySlot))) return undefined;
+		return (assigned_class: number) =>
+			run('assign', { target_user_id: p.user_id, assigned_class });
+	}
+
 	/** Would the dragged player be accepted in this zone? */
 	function accepts(zone: string): boolean {
 		const p = dragged;
@@ -313,6 +320,7 @@
 				{:else}
 					Drag players from <strong class="text-ink">Unpicked</strong> into your team to pick them.
 				{/if}
+				Click a class on a player's card to assign it; click again to clear.
 			</p>
 		{/if}
 
@@ -352,6 +360,7 @@
 									<PlayerCard
 										player={captain}
 										captain
+										onassign={assigner(captain)}
 										draggable={canDrag(captain)}
 										ondragstart={(e) => startDrag(e, captain)}
 										ondragend={endDrag}
@@ -379,6 +388,7 @@
 								{#each members(slot) as p, i (p.user_id)}
 									<PlayerCard
 										player={p}
+										onassign={assigner(p)}
 										order={i + 1}
 										draggable={canDrag(p)}
 										ondragstart={(e) => startDrag(e, p)}
@@ -430,6 +440,7 @@
 						{#each members(0) as p (p.user_id)}
 							<PlayerCard
 								player={p}
+								onassign={assigner(p)}
 								draggable={canDrag(p)}
 								ondragstart={(e) => startDrag(e, p)}
 								ondragend={endDrag}
@@ -461,6 +472,7 @@
 					{#each members(3) as p (p.user_id)}
 						<PlayerCard
 							player={p}
+							onassign={assigner(p)}
 							draggable={canDrag(p)}
 							ondragstart={(e) => startDrag(e, p)}
 							ondragend={endDrag}

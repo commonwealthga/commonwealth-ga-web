@@ -18,11 +18,12 @@ use crate::events;
 use crate::routes::auth::current_session;
 
 /// Control-server actions a player may trigger, by URL segment.
-const ACTIONS: [(&str, &str); 8] = [
+const ACTIONS: [(&str, &str); 9] = [
     ("signup", "/event/signup"),
     ("withdraw", "/event/withdraw"),
     ("captain", "/event/captain"),
     ("move", "/event/move"),
+    ("assign", "/event/assign"),
     ("reset", "/event/reset"),
     ("settings", "/event/settings"),
     ("organizers", "/event/organizers"),

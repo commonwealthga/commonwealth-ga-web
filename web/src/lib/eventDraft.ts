@@ -13,6 +13,8 @@ export interface EventPlayer {
 	paingunner: boolean;
 	slot: Bucket;
 	pick_seq: number;
+	/** Class bit a captain or organizer wants them on; 0 or absent = none. */
+	assigned_class?: number;
 	online: boolean;
 	profile_id: number;
 	mmr: Record<string, number>;

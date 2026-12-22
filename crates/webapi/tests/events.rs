@@ -181,6 +181,47 @@ async fn actions_use_the_session_user_and_the_url_token() {
 }
 
 #[tokio::test]
+async fn an_assigned_class_is_relayed_and_sets_the_effective_mmr() {
+    let dir = TempDir::new().expect("dir");
+    // Seven ticked only Assault and is online as Assault, but is assigned Medic.
+    let player = json!({"user_id": 7, "classes_mask": 1, "assigned_class": 2,
+        "online": true, "profile_id": 680, "slot": 1});
+    let (url, seen) = fake_control(vec![(
+        "/event/assign",
+        200,
+        json!({"ok": true, "event": {"rev": 2, "players": [player], "maps": []}}),
+    )])
+    .await;
+    let (app, cookie) = build(&dir, Some(url)).await;
+    let live = db::open_read_write(&dir.path().join("server.db"), 1)
+        .await
+        .expect("live");
+    for sql in [
+        "CREATE TABLE ga_wl_mmr_history (user_id INTEGER, class_name TEXT, mmr_after REAL, played_at INTEGER)",
+        "INSERT INTO ga_wl_mmr_history VALUES (7, 'Assault', 1100, 1), (7, 'Medic', 900, 1)",
+    ] {
+        sqlx::query(sql).execute(&live).await.expect("ratings");
+    }
+    live.close().await;
+
+    let body = r#"{"target_user_id": 7, "assigned_class": 2}"#;
+    let (status, reply) = request(
+        &app,
+        "POST",
+        "/api/events/abc123/assign",
+        Some(&cookie),
+        body,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(seen.lock().await[0].1["assigned_class"], json!(2));
+    let event = &reply["event"];
+    assert_eq!(event["players"][0]["assigned_class"], json!(2));
+    assert_eq!(event["players"][0]["mmr_effective"], json!(900.0));
+    assert_eq!(event["team_mmr"]["1"], json!(900.0));
+}
+
+#[tokio::test]
 async fn a_refusal_keeps_its_status_and_reason() {
     let dir = TempDir::new().expect("dir");
     let (url, _) = fake_control(vec![(
