@@ -74,8 +74,9 @@
 	<p class="label text-ember">Standings</p>
 	<h1 class="heading mt-3 text-[clamp(2rem,5vw,3.25rem)]">Leaderboards</h1>
 	<p class="mt-4 max-w-2xl text-base leading-relaxed text-dim">
-		Current rating per class. Only rated matches (PvP queues) move these numbers, and the board
-		updates as soon as a match is recorded.
+		Current rating per class. Only rated matches (PvP queues) move these numbers. The board
+		refreshes every few minutes, so a match that just ended may take about five minutes to
+		count.
 	</p>
 	<p class="mt-3">
 		<a href="/agents" class="label text-ember transition-colors hover:text-amber"

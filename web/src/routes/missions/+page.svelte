@@ -15,8 +15,8 @@
 	<p class="label text-ember">History</p>
 	<h1 class="heading mt-3 text-[clamp(2rem,5vw,3.25rem)]">Missions</h1>
 	<p class="mt-4 max-w-2xl text-base leading-relaxed text-dim">
-		Every mission played on this server, newest first. Entries come straight from the game
-		database, so a match appears here as soon as it ends.
+		Every mission played on this server, newest first. The list refreshes every few minutes, so
+		a match that just ended may take about five minutes to appear.
 	</p>
 </header>
 
