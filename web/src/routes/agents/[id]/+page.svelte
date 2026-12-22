@@ -46,7 +46,7 @@
 	}
 	let matchesPhase = $state<'loading' | 'ready' | 'error'>('loading');
 
-	// Which class's rating the chart shows; null is all classes together.
+	// Which class's rating the chart shows; null until the profile arrives.
 	let chartClass = $state<string | null>(null);
 
 	// PvP and PvE are kept apart on purpose: a player who mostly runs missions
@@ -282,15 +282,10 @@
 				{/each}
 			</div>
 
-			<div class="mt-4">
-				<MmrChart userId={profile.user_id} class_name={chartClass} />
-			</div>
-			{#if profile.ratings.length > 1}
-				<button
-					type="button"
-					class="label mt-3 border border-line-hi px-2.5 py-1 text-dim transition-colors hover:text-ink"
-					onclick={() => (chartClass = null)}>all classes together</button
-				>
+			{#if chartClass}
+				<div class="mt-4">
+					<MmrChart userId={profile.user_id} class_name={chartClass} />
+				</div>
 			{/if}
 		</section>
 	{/if}
