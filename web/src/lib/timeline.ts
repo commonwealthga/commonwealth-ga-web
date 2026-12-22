@@ -51,7 +51,15 @@ export type TimelineEvent =
 	| { type: 'team_change'; actor: number; team: string }
 	| { type: 'class_change'; actor: number; class: string | null }
 	| { type: 'autobalance'; moved: number }
-	| { type: 'objective_captured'; players: number[] }
+	| {
+			/** Captured: it changed hands. Defended: its holders kept it. */
+			type: 'objective_captured' | 'objective_defended';
+			/** Empty when nobody was credited; `team` still names the side. */
+			players: number[];
+			team: number | null;
+			/** Ready to read: `“Main Gate”`, `“Payload” (checkpoint 2)`, or `an objective` when unnamed. */
+			objective: string;
+	  }
 	| { type: 'beacon_destroyed'; actor: number; owner: number | null }
 	| { type: 'beacon_spawn'; actor: number; owner: number | null }
 	| { type: 'deployable_destroyed'; actor: number; owner: number | null; deployable: string | null }
@@ -130,6 +138,7 @@ export function usersIn(entry: TimelineEntry): number[] {
 	if (entry.type === 'kill') entry.assists.forEach((id) => ids.push(id));
 	if (entry.type === 'cleanse' || entry.type === 'neutralize')
 		entry.effects.forEach((effect) => add(effect.target));
-	if (entry.type === 'objective_captured') entry.players.forEach((id) => ids.push(id));
+	if (entry.type === 'objective_captured' || entry.type === 'objective_defended')
+		entry.players.forEach((id) => ids.push(id));
 	return ids;
 }

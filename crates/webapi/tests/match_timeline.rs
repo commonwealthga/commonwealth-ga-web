@@ -59,7 +59,10 @@ fn fixture(with_events: bool) -> Vec<String> {
         "INSERT INTO asm_data_set_msg_translations VALUES
              (100, 'Ultra Max Security'), (110, 'Mercenary'), (300, 'Lab'),
              (500, 'Minion Android'), (600, 'Plasma Rifle'),
-             (610, 'Neutralize Wave'), (620, 'Purge Grenade'), (950, 'Regeneration')",
+             (610, 'Neutralize Wave'), (620, 'Purge Grenade'), (950, 'Regeneration'),
+             (41395, 'Payload ')",
+        "CREATE TABLE asm_data_set_objectives (objective_id INTEGER, text_msg_id INTEGER)",
+        "INSERT INTO asm_data_set_objectives VALUES (60, 41395)",
         "INSERT INTO map_game_info VALUES ('1P_CPLab01_P', 300)",
         "INSERT INTO asm_data_set_bots VALUES (1300, 500)",
         "INSERT INTO asm_data_set_items VALUES (2110, 600), (3642, 610), (2376, 620)",
@@ -127,13 +130,20 @@ fn fixture(with_events: bool) -> Vec<String> {
             (17, 2002, Some(120.0), "CLEANSE", Some(8), None, Some(2), Some(9), None, None, Some(2376), Some(58), 2),
             (18, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(8), None, None, Some(3642), Some(55), 1),
             (19, 2002, Some(130.0), "CLEANSE", Some(7), None, Some(1), Some(9), None, None, Some(3642), Some(55), 1),
-            // Two capturers on one point at one moment: one capture.
+            // Two capturers on one point at one moment: one capture. Rows this
+            // old call the defenders winning the bar back a capture too.
+            (39, 2002, Some(135.0), "OBJECTIVE_CAPTURED", Some(8), None, Some(2), None, None, None, None, Some(60), 0),
             (40, 2002, Some(140.2), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
-            (41, 2002, Some(140.2), "OBJECTIVE_CAPTURED", Some(8), None, Some(2), None, None, None, None, Some(60), 0),
-            // Push: the escort objective reports a capture every tick, so none show.
+            (41, 2002, Some(140.2), "OBJECTIVE_CAPTURED", Some(9), None, Some(1), None, None, None, None, Some(60), 0),
+            // Push, old rows: a capture every tick, so none show.
             (42, 2003, Some(5.0), "JOIN", Some(7), None, Some(1), None, None, None, None, None, 0),
             (43, 2003, Some(90.0), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
             (44, 2003, Some(90.25), "OBJECTIVE_CAPTURED", Some(7), None, Some(1), None, None, None, None, Some(60), 0),
+            // Push with the point recorded (set below): a defense by two, then
+            // a capture nobody was credited with.
+            (45, 2003, Some(100.0), "OBJECTIVE_DEFENDED", Some(8), None, Some(2), None, None, None, None, Some(60), 0),
+            (46, 2003, Some(100.0), "OBJECTIVE_DEFENDED", Some(9), None, Some(2), None, None, None, None, Some(60), 0),
+            (47, 2003, Some(120.0), "OBJECTIVE_CAPTURED", None, None, Some(1), None, None, None, None, Some(60), 0),
             // PvE
             (20, 2001, Some(5.0), "JOIN", Some(7), None, Some(1), None, None, None, None, None, 0),
             (21, 2001, Some(10.0), "KILL", Some(7), None, Some(1), None, Some(1300), None, None, None, 0),
@@ -179,6 +189,9 @@ fn fixture(with_events: bool) -> Vec<String> {
         );
         // A bot that belonged to a player (a turret, a drone) names its owner.
         sql.push("UPDATE ga_match_events SET owner_user_id = 8 WHERE id = 13".to_string());
+        // The server's migration adds this column to an existing table.
+        sql.push("ALTER TABLE ga_match_events ADD COLUMN objective_point INTEGER".to_string());
+        sql.push("UPDATE ga_match_events SET objective_point = 2 WHERE id IN (45, 46, 47)".into());
     }
     sql
 }
@@ -298,6 +311,7 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
             "kill",
             "cleanse",
             "neutralize",
+            "objective_defended",
             "objective_captured",
         ]
     );
@@ -351,7 +365,10 @@ async fn a_pvp_timeline_reads_as_a_play_by_play() {
         ])
     );
 
-    assert_eq!(entries[11]["players"], json!([7, 8]));
+    assert_eq!(entries[11]["players"], json!([8]));
+    assert_eq!(entries[11]["objective"], "“Payload”");
+    assert_eq!(entries[12]["players"], json!([7, 9]));
+    assert_eq!(entries[12]["team"], 1);
 
     // A player with no scoreboard row is still named, on the side they played.
     assert_eq!(timeline["players"]["9"]["name"], "Nine");
@@ -393,12 +410,38 @@ async fn a_pve_timeline_keeps_the_moments_and_counts_the_bots() {
 }
 
 #[tokio::test]
-async fn a_push_match_leaves_out_objective_captures() {
+async fn a_push_match_shows_checkpoints_only_when_the_point_was_recorded() {
     let harness = Harness::new();
     let router = harness.build(true).await;
     let (status, timeline, _) = get(&router, "/api/matches/2003/timeline").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(types(&timeline), ["join"]);
+    assert_eq!(
+        types(&timeline),
+        ["join", "objective_defended", "objective_captured"]
+    );
+    let entries = &timeline["entries"];
+    assert_eq!(entries[1]["players"], json!([8, 9]));
+    assert_eq!(entries[1]["objective"], "“Payload” (checkpoint 2)");
+    // Nobody credited: the side still says who took it.
+    assert_eq!(entries[2]["players"], json!([]));
+    assert_eq!(entries[2]["team"], 1);
+}
+
+#[tokio::test]
+async fn a_snapshot_without_the_point_column_still_has_a_timeline() {
+    let harness = Harness::new();
+    let router = harness.build(true).await;
+    let live = db::open_read_write(&harness.path("server.db"), 1)
+        .await
+        .expect("live db");
+    sqlx::query("ALTER TABLE ga_match_events DROP COLUMN objective_point")
+        .execute(&live)
+        .await
+        .expect("drop column");
+    live.close().await;
+    let (status, timeline, _) = get(&router, "/api/matches/2003/timeline").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(types(&timeline)[0], "join");
 }
 
 #[tokio::test]

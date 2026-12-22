@@ -26,10 +26,14 @@ use crate::match_detail;
 /// read and only meaningful to the analyst views.
 const NEVER_SHOWN: [&str; 2] = ["DEVICE_USED", "BOOST_APPLY"];
 
-/// Push maps. Their escort objective reports a capture on almost every stats
-/// tick while the payload moves (hundreds of rows a match), so captures there
-/// say nothing and are left out.
+/// Push maps. Before the server recorded `objective_point`, they logged a
+/// capture on almost every stats tick while the payload moved (hundreds of rows
+/// a match), so those older rows say nothing and are left out.
 const ESCORT_GAME_MODE: &str = "TgGame.TgGame_Escort";
+const MISSION_GAME_MODE: &str = "TgGame.TgGame_Mission";
+/// Scramble and Control: free-standing points, in no order worth numbering.
+const POINT_GAME_MODES: [&str; 2] = ["TgGame.TgGame_PointRotation", "TgGame.TgGame_Ticket"];
+const DEFENDERS: i64 = 2;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Timeline {
@@ -130,8 +134,18 @@ pub enum Event {
     Autobalance {
         moved: i64,
     },
+    /// An objective changed hands. `players` is empty when nobody was credited;
+    /// `team` still says which side took it.
     ObjectiveCaptured {
         players: Vec<i64>,
+        team: Option<i64>,
+        objective: String,
+    },
+    /// The side holding an objective undid an attempt to take it.
+    ObjectiveDefended {
+        players: Vec<i64>,
+        team: Option<i64>,
+        objective: String,
     },
     BeaconDestroyed {
         actor: i64,
@@ -203,6 +217,9 @@ struct EventRow {
     device: Option<i64>,
     detail: Option<i64>,
     flags: i64,
+    /// Which point an objective event is about; `None` on rows recorded before
+    /// the server tracked captures properly.
+    objective_point: Option<i64>,
 }
 
 impl EventRow {
@@ -214,6 +231,15 @@ impl EventRow {
     }
 }
 
+/// Rows that share one of these are the same capture or defense.
+#[derive(PartialEq)]
+struct ObjectiveKey {
+    defended: bool,
+    objective: Option<i64>,
+    point: Option<i64>,
+    second: i64,
+}
+
 /// Lookup tables for everything an entry names.
 #[derive(Default)]
 struct Names {
@@ -223,6 +249,8 @@ struct Names {
     classes: HashMap<i64, String>,
     /// Effect categories a cleanse removed, by valid-value id.
     effects: HashMap<i64, String>,
+    /// The names the game's HUD shows.
+    objectives: HashMap<i64, String>,
 }
 
 impl Names {
@@ -288,8 +316,7 @@ pub async fn load(
         .collect();
     add_missing_players(pool, &rows, &mut players).await?;
 
-    let escort = detail.game_mode == ESCORT_GAME_MODE;
-    let entries = build_entries(&rows, &names, pvp, escort);
+    let entries = build_entries(&rows, &names, pvp, &detail.game_mode);
     let bot_kills_per_minute = (!pvp).then(|| bucket_bot_kills(&rows));
 
     Ok(Some(Timeline {
@@ -326,6 +353,15 @@ async fn table_exists(pool: &SqlitePool, table: &str) -> Result<bool, sqlx::Erro
     .map(|exists| exists != 0)
 }
 
+async fn column_exists(pool: &SqlitePool, table: &str, column: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name = ?)")
+        .bind(table)
+        .bind(column)
+        .fetch_one(pool)
+        .await
+        .map(|exists| exists != 0)
+}
+
 /// The match's events in order. A row without a game clock falls back to the
 /// wall clock since the instance started.
 async fn load_rows(
@@ -336,12 +372,18 @@ async fn load_rows(
     if !table_exists(pool, "ga_match_events").await? {
         return Ok(Vec::new());
     }
+    // A snapshot from before the column was added.
+    let objective_point = if column_exists(pool, "ga_match_events", "objective_point").await? {
+        "objective_point"
+    } else {
+        "NULL AS objective_point"
+    };
     let rows = sqlx::query(&format!(
         "SELECT id, CAST(COALESCE(game_time, ts - ?) AS REAL) AS t, event_type,
                 actor_user_id, actor_bot_id, actor_task_force,
                 actor_character_id, target_character_id,
                 target_user_id, target_bot_id, target_task_force,
-                owner_user_id, device_id, detail, flags
+                owner_user_id, device_id, detail, flags, {objective_point}
            FROM ga_match_events
           WHERE instance_id = ? AND event_type NOT IN ({})
           ORDER BY t, id",
@@ -373,6 +415,7 @@ async fn load_rows(
             device: opt(row, "device_id"),
             detail: opt(row, "detail"),
             flags: opt(row, "flags").unwrap_or(0),
+            objective_point: opt(row, "objective_point"),
         })
         .collect())
 }
@@ -385,6 +428,7 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
     let mut deployables = HashSet::new();
     let mut characters = HashSet::new();
     let mut effect_ids = HashSet::new();
+    let mut objectives = HashSet::new();
     for row in rows {
         bots.extend(row.actor_bot);
         bots.extend(row.target_bot);
@@ -396,6 +440,7 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
             "DEPLOYABLE_DESTROYED" => deployables.extend(row.detail),
             "CLEANSE" => effect_ids.extend(row.detail),
             "CLASS_CHANGE" => characters.extend(row.detail),
+            "OBJECTIVE_CAPTURED" | "OBJECTIVE_DEFENDED" => objectives.extend(row.detail),
             _ => {}
         }
     }
@@ -448,6 +493,16 @@ async fn load_names(pool: &SqlitePool, rows: &[EventRow]) -> Result<Names, sqlx:
             tracing::warn!(%error, "timeline: cleanse effects left unnamed");
             HashMap::new()
         }),
+        objectives: lookup(
+            pool,
+            "asm_data_set_objectives",
+            "SELECT o.objective_id AS id, MIN(mt.message) AS name
+               FROM asm_data_set_objectives o
+               JOIN asm_data_set_msg_translations mt ON mt.msg_id = o.text_msg_id
+              WHERE o.objective_id IN ({ids}) GROUP BY o.objective_id",
+            &objectives,
+        )
+        .await?,
     };
 
     if !characters.is_empty() && table_exists(pool, "ga_characters").await? {
@@ -579,7 +634,29 @@ fn actor_of(user: Option<i64>, bot: Option<i64>, names: &Names) -> Option<Actor>
     }
 }
 
-fn build_entries(rows: &[EventRow], names: &Names, pvp: bool, escort: bool) -> Vec<Entry> {
+/// What to call an objective: its in-game name, quoted because names range from
+/// `Objective` to `Disable Cybernetic Boss Prototype`. Every checkpoint of a push
+/// map is called `Payload`, so those keep their number too. Without a name, only
+/// the modes played through in order number theirs, and only rows that recorded
+/// the point can be numbered.
+fn objective_label(name: Option<&str>, game_mode: &str, point: Option<i64>) -> String {
+    if let Some(name) = name {
+        return match point {
+            Some(point) if game_mode == ESCORT_GAME_MODE => {
+                format!("“{name}” (checkpoint {point})")
+            }
+            _ => format!("“{name}”"),
+        };
+    }
+    match point {
+        _ if POINT_GAME_MODES.contains(&game_mode) => "a control point".to_string(),
+        Some(point) if game_mode == ESCORT_GAME_MODE => format!("checkpoint {point}"),
+        Some(point) if game_mode == MISSION_GAME_MODE => format!("objective {point}"),
+        _ => "an objective".to_string(),
+    }
+}
+
+fn build_entries(rows: &[EventRow], names: &Names, pvp: bool, game_mode: &str) -> Vec<Entry> {
     // Assists name their kill by row id; fold them in, in the order recorded.
     let mut assists: HashMap<i64, Vec<i64>> = HashMap::new();
     for row in rows.iter().filter(|row| row.kind == "ASSIST") {
@@ -594,8 +671,8 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool, escort: bool) -> V
     }
 
     let mut entries: Vec<Entry> = Vec::new();
-    // The last objective capture: (objective id, whole second, entry index).
-    let mut last_capture: Option<(Option<i64>, i64, usize)> = None;
+    // The last objective entry: what it was about, and where it is.
+    let mut last_objective: Option<(ObjectiveKey, usize)> = None;
 
     for row in rows {
         let actor_user = row.actor_user;
@@ -737,29 +814,61 @@ fn build_entries(rows: &[EventRow], names: &Names, pvp: bool, escort: bool) -> V
             "AUTOBALANCE_START" => Event::Autobalance {
                 moved: row.detail.unwrap_or(0).max(0),
             },
-            "OBJECTIVE_CAPTURED" => {
-                if escort {
+            kind @ ("OBJECTIVE_CAPTURED" | "OBJECTIVE_DEFENDED") => {
+                let old_row = row.objective_point.is_none();
+                if old_row && game_mode == ESCORT_GAME_MODE {
                     continue;
                 }
-                let Some(actor) = actor_user else {
-                    continue;
+                // Older rows call a defender winning the bar back a capture.
+                let defended =
+                    kind == "OBJECTIVE_DEFENDED" || (old_row && row.actor_tf == Some(DEFENDERS));
+                // One row per player on the point: the same objective in the
+                // same second is one entry.
+                let key = ObjectiveKey {
+                    defended,
+                    objective: row.detail,
+                    point: row.objective_point,
+                    second: row.t.floor() as i64,
                 };
-                // One row per capturer: the same objective in the same second
-                // is one capture.
-                let second = row.t.floor() as i64;
-                if let Some((objective, at, index)) = last_capture
-                    && objective == row.detail
-                    && at == second
-                    && let Event::ObjectiveCaptured { players } = &mut entries[index].event
+                if let Some((last, index)) = &last_objective
+                    && *last == key
+                    && let Entry {
+                        event:
+                            Event::ObjectiveCaptured { players, .. }
+                            | Event::ObjectiveDefended { players, .. },
+                        classes,
+                        ..
+                    } = &mut entries[*index]
                 {
-                    if !players.contains(&actor) {
+                    if let Some(actor) = actor_user
+                        && !players.contains(&actor)
+                    {
                         players.push(actor);
+                        if let Some(class) = row.actor_character.and_then(|c| names.classes.get(&c))
+                        {
+                            classes.insert(actor, class.clone());
+                        }
                     }
                     continue;
                 }
-                last_capture = Some((row.detail, second, entries.len()));
-                Event::ObjectiveCaptured {
-                    players: vec![actor],
+                last_objective = Some((key, entries.len()));
+                let players: Vec<i64> = actor_user.into_iter().collect();
+                let team = row.actor_tf;
+                let name = row.detail.and_then(|id| names.objectives.get(&id));
+                let objective =
+                    objective_label(name.map(|n| n.trim()), game_mode, row.objective_point);
+                if defended {
+                    Event::ObjectiveDefended {
+                        players,
+                        team,
+                        objective,
+                    }
+                } else {
+                    Event::ObjectiveCaptured {
+                        players,
+                        team,
+                        objective,
+                    }
                 }
             }
             kind if kind.starts_with("CMD_") && kind.len() > 4 => {
@@ -860,6 +969,7 @@ mod tests {
             device: None,
             detail: Some(5),
             flags: 0,
+            objective_point: None,
         }
     }
 
@@ -871,18 +981,63 @@ mod tests {
         later.actor_user = Some(9);
         let rows = [row(1, 10.1, "OBJECTIVE_CAPTURED"), second, later];
 
-        let entries = build_entries(&rows, &Names::default(), true, false);
+        let entries = build_entries(&rows, &Names::default(), true, MISSION_GAME_MODE);
         assert_eq!(entries.len(), 2);
-        let Event::ObjectiveCaptured { players } = &entries[0].event else {
+        let Event::ObjectiveCaptured { players, .. } = &entries[0].event else {
             panic!("capture");
         };
         assert_eq!(players, &[7, 8]);
     }
 
     #[test]
+    fn checkpoints_sharing_an_objective_id_stay_apart() {
+        let mut first = row(1, 10.1, "OBJECTIVE_CAPTURED");
+        first.objective_point = Some(1);
+        let mut second = row(2, 10.2, "OBJECTIVE_CAPTURED");
+        second.objective_point = Some(2);
+
+        let entries = build_entries(&[first, second], &Names::default(), true, ESCORT_GAME_MODE);
+        let labels: Vec<&str> = entries
+            .iter()
+            .map(|entry| match &entry.event {
+                Event::ObjectiveCaptured { objective, .. } => objective.as_str(),
+                _ => panic!("capture"),
+            })
+            .collect();
+        assert_eq!(labels, ["checkpoint 1", "checkpoint 2"]);
+    }
+
+    #[test]
+    fn a_named_objective_reads_as_its_quoted_name() {
+        let label = |mode, point| objective_label(Some("Main Gate"), mode, point);
+        assert_eq!(label(MISSION_GAME_MODE, Some(3)), "“Main Gate”");
+        assert_eq!(label(MISSION_GAME_MODE, None), "“Main Gate”");
+        assert_eq!(label(POINT_GAME_MODES[0], Some(3)), "“Main Gate”");
+        assert_eq!(
+            label(ESCORT_GAME_MODE, Some(2)),
+            "“Main Gate” (checkpoint 2)"
+        );
+    }
+
+    #[test]
+    fn only_ordered_modes_number_their_unnamed_objectives() {
+        for mode in POINT_GAME_MODES {
+            assert_eq!(objective_label(None, mode, Some(3)), "a control point");
+        }
+        assert_eq!(
+            objective_label(None, MISSION_GAME_MODE, Some(3)),
+            "objective 3"
+        );
+        assert_eq!(
+            objective_label(None, MISSION_GAME_MODE, None),
+            "an objective"
+        );
+    }
+
+    #[test]
     fn commands_read_as_the_chat_command_typed() {
         let rows = [row(1, 1.0, "CMD_DEPLOYFRIEND"), row(2, 2.0, "CMD_")];
-        let entries = build_entries(&rows, &Names::default(), false, false);
+        let entries = build_entries(&rows, &Names::default(), false, MISSION_GAME_MODE);
         assert_eq!(entries.len(), 1);
         let Event::Command { command, .. } = &entries[0].event else {
             panic!("command");

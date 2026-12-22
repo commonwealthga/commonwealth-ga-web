@@ -87,6 +87,7 @@
 			marker: 'border-amber/70 bg-amber/10 text-amber',
 			row: 'text-ink'
 		},
+		objective_defended: { glyph: '◈', marker: 'border-steel/70 text-steel', row: 'text-ink' },
 		beacon_destroyed: { glyph: '◆', marker: 'border-amber/70 text-amber', row: 'text-ink' },
 		beacon_spawn: { glyph: '◇', marker: 'border-amber/50 text-amber', row: 'text-dim' },
 		deployable_destroyed: { glyph: '▲', marker: 'border-line-hi text-dim', row: 'text-dim' },
@@ -214,9 +215,16 @@
 			>Teams auto-balanced{#if entry.moved > 0}&nbsp;— {entry.moved}
 				{entry.moved === 1 ? 'player' : 'players'} moved{/if}</span
 		>
-	{:else if entry.type === 'objective_captured'}
-		{#each entry.players as id, i (i)}{#if i > 0}{', '}{/if}{@render player(id, entry)}{/each}{' '}captured
-		an objective
+	{:else if entry.type === 'objective_captured' || entry.type === 'objective_defended'}
+		{#if entry.players.length > 0}
+			{#each entry.players as id, i (i)}{#if i > 0}{', '}{/if}{@render player(id, entry)}{/each}
+		{:else}
+			<span class={tone(entry.team)}
+				>{entry.team === 1 ? 'The attackers' : entry.team === 2 ? 'The defenders' : 'Someone'}</span
+			>
+		{/if}
+		{entry.type === 'objective_captured' ? 'captured' : 'defended'}
+		{entry.objective}
 	{:else if entry.type === 'beacon_destroyed'}
 		{@render player(entry.actor, entry)} destroyed {@render possessive(entry.owner, entry)} beacon
 	{:else if entry.type === 'beacon_spawn'}
