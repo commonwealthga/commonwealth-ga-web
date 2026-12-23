@@ -7,16 +7,18 @@
 	import Panel from '$lib/components/Panel.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 	import {
-		buildMap, deleteProject, fetchChanges, leaveOut, megabytes, message, prepareAgain, reveal, uploadMap,
+		buildMap, continueFrom, deleteProject, fetchChanges, leaveOut, megabytes, message, prepareAgain, reveal, uploadMap,
 		type ChangeItem, type Job, type MapsState
 	} from '$lib/maps';
 
 	const live = getContext<{ state: MapsState; now: number }>('maps');
 	const project = $derived(live.state.projects.find((p) => p.id === Number(page.params.id)));
 	const busy = $derived(project?.job?.state === 'active');
+	/** The map file inside the download; continued versions have their own. */
+	const file = $derived(project?.kit?.file ?? `CM_${project?.name}.udk`);
 	const button = 'border border-ember/60 bg-ember/10 px-5 py-2.5 text-ember hover:bg-ember/20 disabled:opacity-50';
 	const groups = [
-		['route', 'Payload route'], ['added', 'Added'], ['moved', 'Moved'], ['resized', 'Resized'], ['deleted', 'Deleted']
+		['payload', 'Payload added'], ['route', 'Payload route'], ['added', 'Added'], ['moved', 'Moved'], ['resized', 'Resized'], ['deleted', 'Deleted']
 	] as const;
 
 	const strong = 'border border-ember bg-ember px-5 py-2.5 text-void hover:border-amber hover:bg-amber';
@@ -36,6 +38,7 @@
 
 	/** The step the user started here; when it finishes, the page moves on to the next one. */
 	let started = $state<Job['kind'] | null>(null);
+	let editStep = $state<HTMLElement>();
 	let uploadStep = $state<HTMLElement>();
 	let changesStep = $state<HTMLElement>();
 	let newestVersion = $state<HTMLElement>();
@@ -67,6 +70,16 @@
 			old = true;
 		};
 	});
+
+	/** A new editing copy is made in step 1, far above the button that asked for it. */
+	async function editFrom(version: number | null) {
+		if (!project) return;
+		const id = project.id;
+		await start('prepare', () => (version === null ? prepareAgain(id) : continueFrom(id, version)));
+		if (started !== 'prepare') return;
+		await tick();
+		reveal(editStep);
+	}
 
 	const newest = $derived(project?.versions[0]?.id);
 	$effect(() => {
@@ -161,16 +174,26 @@
 {:else}
 	<header class="mt-3 flex flex-wrap items-baseline gap-4">
 		<h1 class="heading text-[clamp(2rem,5vw,3.25rem)]">{project.name}</h1>
-		<span class="text-dim">from {project.map_label ?? project.map}</span>
+		<span class="text-dim">from {project.map_label ?? project.map}{project.payload ? ', as a payload map' : ''}</span>
 	</header>
 
 	<div class="mt-8 space-y-6">
-		<Panel label="1. Edit it in UDK">
+		<div bind:this={editStep} class="scroll-mt-28 scroll-mb-6"><Panel label="1. Edit it in UDK">
 			{@render trouble('prepare')}
-			{#if project.kit}
-				<a class="{button} inline-block" href="/api/maps/projects/{project.id}/download" download>
-					Download ({megabytes(project.kit.bytes)})
-				</a>
+			{#if busy && project.job?.kind === 'prepare'}
+				{@render progress(project.job)}
+			{:else if project.kit}
+				<div class="flex flex-wrap items-center gap-4">
+					<a class="{button} inline-block" href="/api/maps/projects/{project.id}/download" download>
+						Download ({megabytes(project.kit.bytes)})
+					</a>
+					{#if project.kit.from}
+						<span class="text-sm text-dim">Starts from version {project.kit.from}, with all its edits.</span>
+						<button class="label text-dim hover:text-ink disabled:opacity-50" disabled={busy || !!sending} onclick={() => editFrom(null)}>
+							Use the original map instead
+						</button>
+					{/if}
+				</div>
 				<ol class="mt-5 list-decimal wrap-anywhere space-y-2 pl-5 text-sm text-dim">
 					<li>
 						Install <a class="text-ember" target="_blank" rel="noopener noreferrer" href="https://www.nexusmods.com/xcom/mods/485?tab=files&file_id=1000003975">UDK 2011-09</a> if you don't have it.
@@ -185,11 +208,16 @@
 						Don't leave out <code>editor</code>, or UDK starts a game instead of the map editor.
 						On Linux, <code>setup.py</code> prints the Wine settings it needs.
 					</li>
-					<li>Open <code>Content\Maps\GlobalAgenda\CM_{project.name}.udk</code>.</li>
+					<li>Open <code>Content\Maps\GlobalAgenda\{file}</code>.</li>
 					{#if project.kit.route}
 						<li>
-							To change the payload's route, use <code>File &gt; Import &gt; Into Existing Map</code> with
-							<code>payload_route.t3d</code>, then drag the markers. When you save, UDK asks for a file name: choose your map, <code>CM_{project.name}.udk</code>, and let it overwrite the file.
+							{project.payload ? 'To give the map its payload' : project.kit.from ? "To keep or change the payload's route" : "To change the payload's route"}, use <code>File &gt; Import &gt; Into Existing Map</code> with
+							<code>payload_route.t3d</code>, then drag the markers. When you save, UDK asks for a file name: choose your map, <code>{file}</code>, and let it overwrite the file.
+							{#if project.payload}
+								<strong class="font-normal text-ink">Without the markers the map can't be built.</strong>
+								START, CHECKPOINT and END can be moved but not deleted.
+								For another bend, duplicate a marker and set its <code>Tag</code> to a number in between, such as <code>Payload_021</code>.
+							{/if}
 						</li>
 					{/if}
 					<li>
@@ -200,12 +228,10 @@
 				{#if project.kit.unresolved?.length}
 					<p class="mt-4 text-xs text-faint">A few surfaces look wrong in UDK, because the game itself lacks their textures. That's harmless.</p>
 				{/if}
-			{:else if busy && project.job}
-				{@render progress(project.job)}
 			{:else}
-				<button class={button} onclick={() => start('prepare', () => prepareAgain(project.id))}>Prepare the download again</button>
+				<button class={button} disabled={busy} onclick={() => editFrom(null)}>Prepare the download again</button>
 			{/if}
-		</Panel>
+		</Panel></div>
 
 		<div bind:this={uploadStep}><Panel label="2. Upload your map">
 			{#if sending}
@@ -238,7 +264,7 @@
 						send(e.dataTransfer?.files[0]);
 					}}
 				>
-					Drop <code>CM_{project.name}.udk</code> here, or <span class="text-ember">choose the file</span>
+					Drop <code>{file}</code> here, or <span class="text-ember">choose the file</span>
 					<input
 						class="sr-only"
 						type="file"
@@ -271,13 +297,15 @@
 						{@const on = own.filter((i) => !left.includes(i.id)).length}
 						<details class="border-b border-line/50 py-2 last:border-0" bind:open={open[kind]}>
 							<summary class="cursor-pointer py-1 text-sm">{title} <span class="text-dim">{on === own.length ? on : `${on} of ${own.length}`}</span></summary>
-							{#if own.length > 1}
+							{#if kind === 'payload'}
+								<p class="mt-1 text-sm text-dim">A payload replaces the capture points and follows your markers.</p>
+							{:else if own.length > 1}
 								<button class="label mt-1 text-dim hover:text-ink" disabled={busy} onclick={() => toggle(own.map((i) => i.id), on === 0)}>
 									{on === 0 ? 'Include all' : 'Leave all out'}
 								</button>
 							{/if}
 							<ul class="mt-1 max-h-80 overflow-y-auto">
-								{#each own as item, i (i)}
+								{#each kind === 'payload' ? [] : own as item, i (i)}
 									<li>
 										<label class="flex items-baseline gap-3 py-1 text-sm {left.includes(item.id) ? 'text-faint line-through' : ''}">
 											<input
@@ -331,6 +359,15 @@
 							<summary class="cursor-pointer text-sm text-ember">Playtest</summary>
 							{#if testing[v.id]}<Playtest id={v.id} file={v.file_name} mode={project.game_mode} />{/if}
 						</details>
+						{#if v.can_continue}
+							<button class="mt-1 text-sm text-ember hover:text-amber disabled:opacity-50" disabled={busy || !!sending} onclick={() => editFrom(v.id)}>
+								Edit from this version
+							</button>
+						{:else}
+							<p class="mt-1 text-xs text-faint">
+								Can't be edited further from here: its payload route was changed before we kept routes with each version.
+							</p>
+						{/if}
 						<details class="mt-1 text-xs text-faint">
 							<summary class="cursor-pointer">Checksum</summary><code class="break-all">SHA-256 {v.sha256}</code>
 						</details>

@@ -138,6 +138,10 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/maps/projects", post(maps::create))
         .route("/maps/projects/{id}", delete(maps::delete))
         .route("/maps/projects/{id}/prepare", post(maps::prepare))
+        .route(
+            "/maps/projects/{id}/continue/{version}",
+            post(maps::continue_from),
+        )
         .route("/maps/projects/{id}/download", get(maps::download_kit))
         .route("/maps/projects/{id}/upload", post(maps::upload))
         .route(

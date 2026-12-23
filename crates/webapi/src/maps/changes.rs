@@ -6,6 +6,9 @@
 
 use serde::Serialize;
 
+/// The item a payload project can't be built without.
+pub const PAYLOAD: &str = "payload";
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Item {
     pub id: String,
@@ -41,6 +44,11 @@ fn describe(line: &str) -> Option<Item> {
             ),
         ),
         "delete" => ("deleted", subject, String::new()),
+        "from" => (
+            PAYLOAD,
+            "Payload".to_string(),
+            "replaces the capture points".to_string(),
+        ),
         "route" => (
             "route",
             "Payload route".to_string(),
@@ -60,7 +68,9 @@ fn describe(line: &str) -> Option<Item> {
 pub fn items(changes: &str) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     for line in changes.lines() {
-        if let Some(item) = describe(line) {
+        // A payload taken from another map brings its own route.
+        let own_route = line.starts_with("route ") && out.last().is_some_and(|i| i.kind == PAYLOAD);
+        if let Some(item) = describe(line).filter(|_| !own_route) {
             out.push(item);
         } else if let Some(last) = out.last_mut() {
             last.lines += 1;
@@ -110,6 +120,14 @@ mod tests {
             ]
         );
         assert_eq!(all[1].detail, "to 1, -3, 3");
+    }
+
+    #[test]
+    fn a_payload_is_one_item() {
+        let list = "delete Rock_1\nfrom Ravine\ntake A B 1.0000\nscript C D\nreplace E F\nroute A.B\nframe world\nkey 0 1\n";
+        let seen: Vec<_> = items(list).iter().map(|i| (i.kind, i.lines)).collect();
+        assert_eq!(seen, [("deleted", 1), (PAYLOAD, 7)]);
+        assert_eq!(without(list, &["delete Rock_1".to_string()]).len(), 7);
     }
 
     #[test]

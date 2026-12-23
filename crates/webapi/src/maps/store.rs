@@ -33,7 +33,78 @@ pub async fn migrate(pool: &SqlitePool) -> sqlx::Result<()> {
     ] {
         sqlx::query(sql).execute(pool).await?;
     }
+    // Columns added later. markers: the route markers behind a changed payload route, as JSON.
+    for (table, column, sql) in [
+        (
+            "map_projects",
+            "payload",
+            "ALTER TABLE map_projects ADD COLUMN payload INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "map_projects",
+            "markers",
+            "ALTER TABLE map_projects ADD COLUMN markers TEXT",
+        ),
+        (
+            "map_jobs",
+            "markers",
+            "ALTER TABLE map_jobs ADD COLUMN markers TEXT",
+        ),
+        (
+            "map_versions",
+            "markers",
+            "ALTER TABLE map_versions ADD COLUMN markers TEXT",
+        ),
+    ] {
+        let have: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?")
+                .bind(table)
+                .bind(column)
+                .fetch_one(pool)
+                .await?;
+        if have == 0 {
+            sqlx::query(sql).execute(pool).await?;
+        }
+    }
     Ok(())
+}
+
+/// Did these changes give the payload another route? Then continuing needs its markers.
+fn changes_route(changes: &str) -> bool {
+    changes.lines().any(|l| l.starts_with("route "))
+}
+
+/// A finished version to continue from.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Source {
+    pub number: i64,
+    pub file_name: String,
+    pub changes: String,
+    pub markers: Option<String>,
+}
+
+impl Source {
+    /// Its route markers; `None` when it was made before they were kept.
+    pub fn markers(&self) -> Option<Value> {
+        if !changes_route(&self.changes) {
+            return Some(json!([]));
+        }
+        parsed(self.markers.clone())
+            .as_array()
+            .filter(|m| !m.is_empty())
+            .map(|m| json!(m))
+    }
+}
+
+/// A version of this very project; nobody continues from someone else's.
+pub async fn source(pool: &SqlitePool, project: i64, id: i64) -> sqlx::Result<Option<Source>> {
+    sqlx::query_as(
+        "SELECT number, file_name, changes, markers FROM map_versions WHERE id = ? AND project_id = ?",
+    )
+    .bind(id)
+    .bind(project)
+    .fetch_optional(pool)
+    .await
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -45,6 +116,7 @@ pub struct Job {
     pub name: String,
     pub number: Option<i64>,
     pub changes: Option<String>,
+    pub markers: Option<String>,
     pub created_at: i64,
 }
 
@@ -57,11 +129,27 @@ pub struct Project {
     pub last_version: i64,
     pub changes: Option<String>,
     pub excluded: String,
+    /// The map gets a payload in place of its capture points.
+    pub payload: bool,
+    pub kit: Option<String>,
+    pub markers: Option<String>,
 }
 
 impl Project {
     pub fn excluded(&self) -> Vec<String> {
         serde_json::from_str(&self.excluded).unwrap_or_default()
+    }
+
+    /// What the worker needs to know about the payload: the numbers of its fixed markers.
+    pub fn payload_request(&self) -> Option<Value> {
+        let numbers = parsed(self.kit.clone())["numbers"].take();
+        self.payload.then(|| {
+            if numbers.is_array() {
+                json!({ "numbers": numbers })
+            } else {
+                json!({})
+            }
+        })
     }
 }
 
@@ -91,9 +179,10 @@ pub async fn create_project(
     username: &str,
     name: &str,
     map: &str,
+    payload: bool,
 ) -> sqlx::Result<i64> {
-    let id = sqlx::query("INSERT INTO map_projects (user_id, username, name, base_map, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(user_id).bind(username).bind(name).bind(map).bind(now_unix())
+    let id = sqlx::query("INSERT INTO map_projects (user_id, username, name, base_map, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(user_id).bind(username).bind(name).bind(map).bind(now_unix()).bind(payload)
         .execute(pool).await?.last_insert_rowid();
     audit(pool, user_id, "create", id, &format!("{name} from {map}")).await?;
     Ok(id)
@@ -159,9 +248,9 @@ pub async fn jobs_since(pool: &SqlitePool, user_id: i64, since: i64) -> sqlx::Re
 
 /// Reserve the project's one job slot; a unique-index error means it is taken.
 pub async fn add_job(pool: &SqlitePool, job: &Job) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO map_jobs (id, project_id, user_id, kind, name, number, changes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO map_jobs (id, project_id, user_id, kind, name, number, changes, markers, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&job.id).bind(job.project_id).bind(job.user_id).bind(&job.kind).bind(&job.name)
-        .bind(job.number).bind(&job.changes).bind(job.created_at)
+        .bind(job.number).bind(&job.changes).bind(&job.markers).bind(job.created_at)
         .execute(pool).await?;
     audit(pool, job.user_id, &job.kind, job.project_id, &job.name).await
 }
@@ -198,17 +287,13 @@ pub async fn end_job(
         .map(|_| ())
 }
 
-pub async fn set_kit(
-    pool: &SqlitePool,
-    project: i64,
-    bytes: i64,
-    result: &Value,
-) -> sqlx::Result<()> {
+pub async fn set_kit(pool: &SqlitePool, job: &Job, bytes: i64, result: &Value) -> sqlx::Result<()> {
     let kit = json!({ "bytes": bytes, "packages": result["packages"], "package_bytes": result["bytes"],
-                      "route": result["route"], "unresolved": result["unresolved"] });
+                      "route": result["route"], "unresolved": result["unresolved"],
+                      "numbers": result["numbers"], "file": result["file"], "from": job.number });
     sqlx::query("UPDATE map_projects SET kit = ? WHERE id = ?")
         .bind(kit.to_string())
-        .bind(project)
+        .bind(job.project_id)
         .execute(pool)
         .await
         .map(|_| ())
@@ -231,9 +316,10 @@ pub async fn set_draft(
         .into_iter()
         .filter(|x| ids.contains(x))
         .collect();
-    sqlx::query("UPDATE map_projects SET changes = ?, summary = ?, skipped = ?, upload_sha256 = ?, uploaded_at = ?, excluded = ? WHERE id = ?")
+    sqlx::query("UPDATE map_projects SET changes = ?, summary = ?, skipped = ?, upload_sha256 = ?, uploaded_at = ?, excluded = ?, markers = ? WHERE id = ?")
         .bind(text).bind(result["summary"].as_str()).bind(result["skipped"].to_string())
-        .bind(result["upload_sha256"].as_str()).bind(now_unix()).bind(json!(kept).to_string()).bind(project)
+        .bind(result["upload_sha256"].as_str()).bind(now_unix()).bind(json!(kept).to_string())
+        .bind(result["markers"].as_array().map(|m| json!(m).to_string())).bind(project)
         .execute(pool).await.map(|_| ())
 }
 
@@ -246,9 +332,9 @@ pub async fn add_version(
     summary: &str,
 ) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    sqlx::query("INSERT INTO map_versions (project_id, number, file_name, changes, summary, bytes, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO map_versions (project_id, number, file_name, changes, summary, bytes, sha256, created_at, markers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(job.project_id).bind(job.number).bind(file).bind(job.changes.as_deref().unwrap_or("")).bind(summary)
-        .bind(bytes).bind(sha).bind(now_unix()).execute(&mut *tx).await?;
+        .bind(bytes).bind(sha).bind(now_unix()).bind(&job.markers).execute(&mut *tx).await?;
     sqlx::query("UPDATE map_projects SET last_version = ? WHERE id = ?")
         .bind(job.number)
         .bind(job.project_id)
@@ -298,6 +384,7 @@ pub async fn projects(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<Value
                 "id": v.get::<i64, _>("id"), "number": v.get::<i64, _>("number"), "file_name": v.get::<String, _>("file_name"),
                 "summary": v.get::<String, _>("summary"), "bytes": v.get::<i64, _>("bytes"),
                 "sha256": v.get::<String, _>("sha256"), "created_at": v.get::<i64, _>("created_at"),
+                "can_continue": !changes_route(v.get("changes")) || v.get::<Option<String>, _>("markers").is_some_and(|m| m.len() > 2),
             })).collect();
         // The latest job: running, or how the last one ended.
         let job = sqlx::query("SELECT * FROM map_jobs WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
@@ -314,7 +401,7 @@ pub async fn projects(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<Value
         });
         out.push(json!({
             "id": id, "name": row.get::<String, _>("name"), "map": row.get::<String, _>("base_map"),
-            "created_at": row.get::<i64, _>("created_at"), "kit": parsed(row.get("kit")),
+            "payload": row.get::<bool, _>("payload"), "created_at": row.get::<i64, _>("created_at"), "kit": parsed(row.get("kit")),
             "draft": draft, "job": job, "versions": versions, "next_version": row.get::<i64, _>("last_version") + 1,
         }));
     }
@@ -324,10 +411,11 @@ pub async fn projects(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<Value
 /// The newest version of every other mapmaker's project.
 pub async fn others(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<Value>> {
     Ok(sqlx::query(
-        "SELECT v.*, p.name, p.base_map, p.username FROM map_versions v JOIN map_projects p ON p.id = v.project_id
+        "SELECT v.*, p.name, p.base_map, p.username, p.payload FROM map_versions v JOIN map_projects p ON p.id = v.project_id
           WHERE p.user_id <> ? AND p.deleted_at IS NULL AND v.number = p.last_version ORDER BY v.created_at DESC LIMIT 100")
         .bind(user_id).fetch_all(pool).await?.iter().map(|v| json!({
             "id": v.get::<i64, _>("id"), "number": v.get::<i64, _>("number"), "name": v.get::<String, _>("name"),
+            "payload": v.get::<bool, _>("payload"),
             "map": v.get::<String, _>("base_map"), "by": v.get::<String, _>("username"),
             "summary": v.get::<String, _>("summary"), "bytes": v.get::<i64, _>("bytes"),
             "file_name": v.get::<String, _>("file_name"), "created_at": v.get::<i64, _>("created_at"),

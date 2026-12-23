@@ -10,6 +10,7 @@
 	let bases = $state<BaseMap[]>([]);
 	let name = $state('');
 	let map = $state('');
+	let payload = $state(false);
 	let busy = $state(false);
 	let problem = $state('');
 
@@ -37,7 +38,7 @@
 		busy = true;
 		problem = '';
 		try {
-			const { id } = await createProject(name.trim(), map);
+			const { id } = await createProject(name.trim(), map, !!chosen?.payload && payload);
 			await goto(`/maps/${id}`);
 		} catch (e) {
 			problem = message(e);
@@ -62,7 +63,7 @@
 			<a class="flex items-center gap-4 border-b border-line/50 py-3 last:border-0 hover:text-ember" href="/maps/{p.id}">
 				<span class="min-w-0 flex-1">
 					<span class="block truncate">{p.name}</span>
-					<span class="text-xs text-faint">from {p.map_label ?? p.map}</span>
+					<span class="text-xs text-faint">from {p.map_label ?? p.map}{p.payload ? ', as a payload map' : ''}</span>
 				</span>
 				<span class="label {p.job?.state === 'active' ? 'animate-pulse text-ember' : p.job?.state === 'failed' ? 'text-red' : 'text-dim'}">
 					{status(p)}
@@ -93,6 +94,17 @@
 					</span>
 				{/if}
 			</label>
+			{#if chosen?.payload}
+				<label class="flex items-baseline gap-3">
+					<input type="checkbox" class="accent-ember" bind:checked={payload} />
+					<span>
+						<span class="block text-sm">Turn it into a payload map</span>
+						<span class="block text-xs text-faint">
+							A payload replaces the three capture points. You draw its route in UDK, starting from a rough draft. This can't be changed later.
+						</span>
+					</span>
+				</label>
+			{/if}
 			<label class="block">
 				<span class="label text-dim">Name</span>
 				<input

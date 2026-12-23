@@ -265,7 +265,7 @@ async fn settle(
     let (bytes, sha) =
         tokio::task::spawn_blocking(move || take_file(&r, &f, &n, &target)).await??;
     if job.kind == "prepare" {
-        store::set_kit(site, job.project_id, bytes, &result).await?;
+        store::set_kit(site, job, bytes, &result).await?;
     } else {
         store::add_version(
             site,
@@ -411,6 +411,16 @@ fn plain_modes(raw: &str) -> String {
     names.join(" / ")
 }
 
+/// The label for a game class; classes not named here use the names in the game's data.
+fn mode_label(game_class: &str, raw: &str) -> String {
+    match game_class {
+        "TgGame.TgGame_Defense" => "Defense raid".to_owned(),
+        "TgGame.TgGame_Mission" => "Breach / PvE mission".to_owned(),
+        "TgGame.TgGame_PointRotation" => "Scramble".to_owned(),
+        _ => plain_modes(raw),
+    }
+}
+
 /// The modes and difficulties a playtest can use, with the names players know.
 pub async fn test_options(state: &AppState) -> sqlx::Result<Value> {
     let Some(live) = state.live_pool.as_ref() else {
@@ -428,6 +438,14 @@ pub async fn test_options(state: &AppState) -> sqlx::Result<Value> {
     )
     .fetch_all(live)
     .await?;
+    let mut modes: Vec<(String, String)> = modes
+        .into_iter()
+        .map(|(id, raw)| {
+            let label = mode_label(&id, &raw);
+            (id, label)
+        })
+        .collect();
+    modes.sort_by(|a, b| a.1.cmp(&b.1));
     let difficulties: Vec<(i64, String)> = sqlx::query_as(
         "SELECT value_id, text_msg_translated FROM asm_data_set_valid_values
           WHERE valid_value_group_id = 116 AND value_id IN (1028, 1029, 1030, 1259, 1471)
@@ -436,7 +454,7 @@ pub async fn test_options(state: &AppState) -> sqlx::Result<Value> {
     .fetch_all(live)
     .await?;
     Ok(json!({
-        "modes": modes.iter().map(|(id, label)| json!({ "id": id, "label": plain_modes(label) })).collect::<Vec<_>>(),
+        "modes": modes.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "difficulties": difficulties.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
     }))
 }
@@ -450,6 +468,14 @@ async fn game_mode(state: &AppState, map: &str) -> Option<String> {
     .await
     .ok()
     .flatten()
+}
+
+/// The mode a project's maps are for: payload when it adds one, else the base map's own.
+async fn played_as(state: &AppState, project: &Value, map: &str) -> Value {
+    if project["payload"] == json!(true) {
+        return json!("TgGame.TgGame_Escort");
+    }
+    json!(game_mode(state, map).await)
 }
 
 async fn label(state: &AppState, map: &str) -> Option<String> {
@@ -503,7 +529,7 @@ pub async fn snapshot(state: &AppState, user_id: i64) -> sqlx::Result<Value> {
     for project in &mut projects {
         let map = project["map"].as_str().unwrap_or("").to_string();
         project["map_label"] = json!(label(state, &map).await);
-        project["game_mode"] = json!(game_mode(state, &map).await);
+        project["game_mode"] = played_as(state, project, &map).await;
         if let Some(id) = project["job"]["id"].as_str() {
             let all = state.maps.progress.lock().expect("map progress lock");
             if let Some(progress) = all.get(id) {
@@ -514,7 +540,7 @@ pub async fn snapshot(state: &AppState, user_id: i64) -> sqlx::Result<Value> {
     let mut others = store::others(site, user_id).await?;
     for other in &mut others {
         let map = other["map"].as_str().unwrap_or("").to_string();
-        other["game_mode"] = json!(game_mode(state, &map).await);
+        other["game_mode"] = played_as(state, other, &map).await;
     }
     let mut tests = state.maps.tests.lock().expect("map tests lock").clone();
     // Only the owner hears how a playtest ended.

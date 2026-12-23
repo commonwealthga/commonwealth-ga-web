@@ -35,6 +35,8 @@ export interface Version {
 	bytes: number;
 	sha256: string;
 	created_at: number;
+	/** False when it changed the payload's route before route markers were kept. */
+	can_continue: boolean;
 }
 
 export interface Project {
@@ -42,10 +44,16 @@ export interface Project {
 	name: string;
 	map: string;
 	map_label: string | null;
-	/** The base map's own game class. */
+	/** The game class its maps are for. */
 	game_mode: string | null;
+	/** The capture points are replaced with a payload. */
+	payload: boolean;
 	created_at: number;
-	kit: { bytes: number; packages: number; package_bytes: number; route: boolean; unresolved: string[] } | null;
+	/** `from`: the version this copy starts from; `file` is missing in kits made before it existed. */
+	kit: {
+		bytes: number; packages: number; package_bytes: number; route: boolean; unresolved: string[];
+		file?: string | null; from?: number | null;
+	} | null;
 	draft: { summary: string; skipped: string[]; uploaded_at: number; items: number; excluded: number } | null;
 	job: Job | null;
 	versions: Version[];
@@ -95,13 +103,15 @@ export interface BaseMap {
 	label: string | null;
 	category: { id: number; label: string };
 	route: boolean;
+	/** Can be turned into a payload map. */
+	payload?: boolean;
 	packages: number;
 	package_mb: number;
 }
 
 export interface ChangeItem {
 	id: string;
-	kind: 'added' | 'moved' | 'resized' | 'deleted' | 'route';
+	kind: 'added' | 'moved' | 'resized' | 'deleted' | 'route' | 'payload';
 	name: string;
 	detail: string;
 }
@@ -142,9 +152,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const fetchBases = () => call<BaseMap[]>('GET', 'bases');
-export const createProject = (name: string, map: string) => call<{ id: number }>('POST', 'projects', { name, map });
+export const createProject = (name: string, map: string, payload: boolean) =>
+	call<{ id: number }>('POST', 'projects', { name, map, payload });
 export const deleteProject = (id: number) => call('DELETE', `projects/${id}`);
 export const prepareAgain = (id: number) => call('POST', `projects/${id}/prepare`);
+export const continueFrom = (id: number, version: number) => call('POST', `projects/${id}/continue/${version}`);
 export const fetchChanges = (id: number) =>
 	call<{ items: ChangeItem[]; excluded: string[] }>('GET', `projects/${id}/changes`);
 export const leaveOut = (id: number, excluded: string[]) => call('POST', `projects/${id}/changes`, { excluded });

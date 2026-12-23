@@ -39,7 +39,7 @@ impl Harness {
         }
         std::fs::write(
             at("out/bases.json"),
-            r#"[{"map": "Ravine_P", "route": true}]"#,
+            r#"[{"map": "Ravine_P", "route": true}, {"map": "Breach_P", "payload": true}]"#,
         )
         .expect("bases");
         let site = db::open_read_write(&at("site.db"), 2)
@@ -426,6 +426,123 @@ async fn failures_and_cancelling() {
     assert_eq!(
         (&job["state"], &job["error"], &job["detail"]),
         (&json!("failed"), &json!("Sorry."), &json!(""))
+    );
+}
+
+const ROUTE: &str = "from R\ntake A B\nroute X.Y\nframe world\nkey 0.0000\n";
+
+impl Harness {
+    /// Upload and build; the worker's comparison answers with these changes and markers.
+    async fn version(&self, changes: &str, markers: Value) {
+        assert_eq!(self.upload().await, StatusCode::OK);
+        let answer = json!({ "ok": true, "summary": "x", "skipped": [], "upload_sha256": "x", "markers": markers });
+        self.finish("done", answer, &[("changes.txt", changes)])
+            .await;
+        let (status, body) = self.call(ME, "POST", "projects/1/build", "").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let name = format!("{}.ut3", self.job().1["name"].as_str().expect("name"));
+        self.finish(
+            "done",
+            json!({ "ok": true, "summary": "x" }),
+            &[(&name, "map")],
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn payload_projects() {
+    let h = Harness::new().await;
+    for (map, expected) in [
+        ("Ravine_P", StatusCode::BAD_REQUEST),
+        ("Breach_P", StatusCode::OK),
+    ] {
+        let body = json!({ "name": "Snow", "map": map, "payload": true }).to_string();
+        assert_eq!(
+            h.call(ME, "POST", "projects", &body).await.0,
+            expected,
+            "{map}"
+        );
+    }
+    assert_eq!(h.job().1["payload"], json!({}));
+    let kit = json!({ "ok": true, "packages": 2, "bytes": 9, "route": true, "numbers": [10, 20, 40], "file": "CM_Snow.udk" });
+    h.finish("done", kit, &[("CM_Snow.zip", "zip")]).await;
+    assert_eq!(h.project().await["game_mode"], "TgGame.TgGame_Escort");
+
+    // Without its markers there is no payload, and nothing to build.
+    h.upload().await;
+    assert_eq!(h.job().1["payload"], json!({ "numbers": [10, 20, 40] }));
+    let answer = json!({ "ok": true, "summary": "x", "skipped": ["payload"], "upload_sha256": "x", "markers": [] });
+    h.finish("done", answer, &[("changes.txt", "delete A\n")])
+        .await;
+    assert_eq!(
+        h.call(ME, "POST", "projects/1/build", "").await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let markers = json!([[10, 1.5, 2.0, 3.0], [40, 4.0, 5.0, 6.0]]);
+    h.version(ROUTE, markers.clone()).await;
+    // The payload can't be left out.
+    h.call(
+        ME,
+        "POST",
+        "projects/1/changes",
+        r#"{"excluded": ["from R"]}"#,
+    )
+    .await;
+    assert_eq!(
+        h.call(ME, "GET", "projects/1/changes", "").await.1["excluded"],
+        json!([])
+    );
+
+    let (status, _) = h.call(ME, "POST", "projects/1/continue/1", "").await;
+    assert_eq!(status, StatusCode::OK);
+    let (id, request) = h.job();
+    assert_eq!(
+        request,
+        json!({ "kind": "prepare", "map": "Breach_P", "name": "CM_Snow", "version": 1, "markers": markers,
+                "payload": { "numbers": [10, 20, 40] } })
+    );
+    let source = h.at("in").join(id).join("source.ut3");
+    assert_eq!(std::fs::read(source).expect("source"), b"map");
+    let kit = json!({ "ok": true, "packages": 2, "bytes": 9, "route": true, "numbers": [10, 20, 40], "file": "CM_Snow_from_v1.udk" });
+    h.finish("done", kit, &[("CM_Snow.zip", "zip2")]).await;
+    let kit = h.project().await["kit"].clone();
+    assert_eq!(
+        (&kit["from"], &kit["file"]),
+        (&json!(1), &json!("CM_Snow_from_v1.udk"))
+    );
+}
+
+#[tokio::test]
+async fn continuing_a_version() {
+    let h = Harness::with_kit().await;
+    h.version("delete A\n", json!([])).await;
+    h.version("delete A\nroute X.Y\nframe world\nkey 0.0000\n", json!([]))
+        .await; // from before markers were kept
+    let versions = h.project().await["versions"].clone();
+    assert_eq!(
+        (&versions[1]["can_continue"], &versions[0]["can_continue"]),
+        (&json!(true), &json!(false))
+    );
+    for (user, path, expected) in [
+        (ME, "projects/1/continue/2", StatusCode::BAD_REQUEST),
+        (ME, "projects/1/continue/9", StatusCode::NOT_FOUND),
+        (FRIEND, "projects/1/continue/1", StatusCode::NOT_FOUND),
+        (STRANGER, "projects/1/continue/1", StatusCode::NOT_FOUND),
+        (ME, "projects/1/continue/1", StatusCode::OK),
+        (ME, "projects/1/continue/1", StatusCode::BAD_REQUEST), // busy
+    ] {
+        assert_eq!(
+            h.call(user, "POST", path, "").await.0,
+            expected,
+            "{user} {path}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(h.at("in")).expect("inbox").count(),
+        1,
+        "no drafts left"
     );
 }
 

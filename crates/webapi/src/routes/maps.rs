@@ -76,15 +76,23 @@ async fn own_project(who: &Caller<'_>, id: i64) -> ApiResult<store::Project> {
         .ok_or_else(|| AppError::NotFound("project".to_string()))
 }
 
+/// What a job is about, besides its kind.
+#[derive(Default)]
+struct Details {
+    name: String,
+    /// The version being built, or the one a new editing copy starts from.
+    number: Option<i64>,
+    changes: Option<String>,
+    markers: Option<String>,
+}
+
 /// Take the project's job slot. The worker gets the job only once it is ours.
 async fn reserve(
     who: &Caller<'_>,
     id: String,
     project: &store::Project,
     kind: &str,
-    name: String,
-    number: Option<i64>,
-    changes: Option<String>,
+    about: Details,
 ) -> ApiResult<store::Job> {
     let today = store::jobs_since(who.site, who.session.user_id, now_unix() - 86400)
         .await
@@ -99,9 +107,10 @@ async fn reserve(
         project_id: project.id,
         user_id: who.session.user_id,
         kind: kind.to_string(),
-        name,
-        number,
-        changes,
+        name: about.name,
+        number: about.number,
+        changes: about.changes,
+        markers: about.markers,
         created_at: now_unix(),
     };
     match store::add_job(who.site, &job).await {
@@ -116,9 +125,14 @@ async fn reserve(
 async fn hand_in(
     state: &AppState,
     who: &Caller<'_>,
+    project: &store::Project,
     job: &store::Job,
-    request: Value,
+    mut request: Value,
 ) -> ApiResult<Response> {
+    request["map"] = json!(project.base_map);
+    if let Some(payload) = project.payload_request() {
+        request["payload"] = payload;
+    }
     if let Err(error) = maps::hand_in(who.inbox, &job.id, &request).await {
         store::end_job(
             who.site,
@@ -147,18 +161,66 @@ async fn prepare_kit(
         maps::new_job_id(),
         project,
         "prepare",
-        name.clone(),
-        None,
-        None,
+        Details {
+            name: name.clone(),
+            ..Details::default()
+        },
     )
     .await?;
-    hand_in(
-        state,
-        who,
-        &job,
-        json!({ "kind": "prepare", "map": project.base_map, "name": name }),
+    let request = json!({ "kind": "prepare", "name": name });
+    hand_in(state, who, project, &job, request).await
+}
+
+/// Make a new editing copy that starts from one of the project's finished versions.
+pub async fn continue_from(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((id, version)): Path<(i64, i64)>,
+) -> ApiResult<Response> {
+    let who = writer(&state, &headers).await?;
+    let project = own_project(&who, id).await?;
+    let source = store::source(who.site, id, version)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| AppError::NotFound("version".to_string()))?;
+    let markers = source.markers().ok_or_else(|| {
+        AppError::BadRequest(
+            "This version is from before we kept payload routes, so it can't be continued."
+                .to_string(),
+        )
+    })?;
+    let name = format!("CM_{}", project.name);
+    let job_id = maps::new_job_id();
+    let draft = maps::draft_folder(who.inbox, &job_id);
+    let _cleanup = RemoveFolder(draft.clone());
+    let job = reserve(
+        &who,
+        job_id,
+        &project,
+        "prepare",
+        Details {
+            name: name.clone(),
+            number: Some(source.number),
+            ..Details::default()
+        },
     )
-    .await
+    .await?;
+    let copied = async {
+        tokio::fs::create_dir_all(&draft).await?;
+        let file = state.cfg.maps.version(&source.file_name);
+        tokio::fs::copy(file, draft.join("source.ut3")).await
+    };
+    if let Err(error) = copied.await {
+        let sorry = "Something went wrong on our side.";
+        store::end_job(who.site, &job.id, "failed", sorry, "")
+            .await
+            .map_err(internal)?;
+        state.maps.touch(job.user_id);
+        return Err(internal(error));
+    }
+    let request =
+        json!({ "kind": "prepare", "name": name, "version": source.number, "markers": markers });
+    hand_in(&state, &who, &project, &job, request).await
 }
 
 pub async fn bases(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult<Response> {
@@ -170,6 +232,9 @@ pub async fn bases(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Ap
 pub struct NewProject {
     name: String,
     map: String,
+    /// Replace the capture points with a payload.
+    #[serde(default)]
+    payload: bool,
 }
 
 pub async fn create(
@@ -185,12 +250,15 @@ pub async fn create(
             "Use 3 to 30 letters, digits or _ for the name.".to_string(),
         ));
     }
-    if !maps::bases(&state.cfg.maps)
-        .iter()
-        .any(|b| b["map"] == json!(body.map))
-    {
+    let bases = maps::bases(&state.cfg.maps);
+    let Some(base) = bases.iter().find(|b| b["map"] == json!(body.map)) else {
         return Err(AppError::BadRequest(
             "That map can't be edited yet.".to_string(),
+        ));
+    };
+    if body.payload && base["payload"] != json!(true) {
+        return Err(AppError::BadRequest(
+            "That map can't be turned into a payload map.".to_string(),
         ));
     }
     let id = match store::create_project(
@@ -199,6 +267,7 @@ pub async fn create(
         &who.session.username,
         name,
         &body.map,
+        body.payload,
     )
     .await
     {
@@ -297,14 +366,9 @@ pub async fn upload(
     // after the hand-in the folder has moved and there is nothing to remove.
     let _cleanup = RemoveFolder(draft.clone());
     receive(body, &draft).await?;
-    let job = reserve(&who, job_id, &project, "compare", String::new(), None, None).await?;
-    hand_in(
-        &state,
-        &who,
-        &job,
-        json!({ "kind": "compare", "map": project.base_map }),
-    )
-    .await
+    let job = reserve(&who, job_id, &project, "compare", Details::default()).await?;
+    let request = json!({ "kind": "compare" });
+    hand_in(&state, &who, &project, &job, request).await
 }
 
 struct RemoveFolder(PathBuf);
@@ -341,6 +405,7 @@ pub async fn exclude(
     let project = own_project(&who, id).await?;
     let known: Vec<String> = changes::items(project.changes.as_deref().unwrap_or(""))
         .into_iter()
+        .filter(|i| i.kind != changes::PAYLOAD)
         .map(|i| i.id)
         .collect();
     let excluded: Vec<String> = known
@@ -370,6 +435,12 @@ pub async fn build(
             "There are no changes to build.".to_string(),
         ));
     }
+    if project.payload && !lines.iter().any(|l| l.starts_with("from ")) {
+        return Err(AppError::BadRequest(
+            "The payload's route is missing. Import payload_route.t3d in UDK, save and upload again."
+                .to_string(),
+        ));
+    }
     let number = project.last_version + 1;
     let name = format!("CM_{}_v{number}", project.name);
     let job = reserve(
@@ -377,18 +448,16 @@ pub async fn build(
         maps::new_job_id(),
         &project,
         "build",
-        name.clone(),
-        Some(number),
-        Some(lines.join("\n") + "\n"),
+        Details {
+            name: name.clone(),
+            number: Some(number),
+            changes: Some(lines.join("\n") + "\n"),
+            markers: project.markers.clone(),
+        },
     )
     .await?;
-    hand_in(
-        &state,
-        &who,
-        &job,
-        json!({ "kind": "build", "map": project.base_map, "name": name, "changes": lines }),
-    )
-    .await
+    let request = json!({ "kind": "build", "name": name, "changes": lines });
+    hand_in(&state, &who, &project, &job, request).await
 }
 
 pub async fn cancel(
