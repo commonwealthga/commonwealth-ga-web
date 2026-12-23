@@ -34,6 +34,11 @@ services:
       WEB_NEWS_POSTING_MODE: "${WEB_NEWS_POSTING_MODE}"
       # Absolute base URL, for canonicals and the sitemap.
       WEB_SITE_URL: "${WEB_SITE_URL}"
+      # Map maker: the folders shared with the map builder, which the server repo
+      # deploys. Both must exist, or Docker creates them owned by root.
+      WEB_MAP_INBOX: "/map-jobs/inbox"
+      WEB_MAP_OUTBOX: "/map-jobs/outbox"
+      WEB_MAPS_DIR: "/site-data/maps"
     # uid/gid of the account that owns ${WEB_DATA_HOME}/games on the VPS.
     user: "${WEB_UID}:${WEB_GID}"
     volumes:
@@ -43,6 +48,8 @@ services:
       # launcher's existing URLs keep working. Edit the contents in place --
       # the server reads them per request, so there is nothing to restart.
       - ${WEB_DATA_HOME}/public/files:/srv/files:ro
+      - ${WEB_DATA_HOME}/map-builder/jobs/inbox:/map-jobs/inbox
+      - ${WEB_DATA_HOME}/map-builder/jobs/outbox:/map-jobs/outbox:ro
 
   # Without this section the service falls back to the base file's defaults —
   # `${WEB_DB_HOST_DIR:-.}` and `${WEB_SITE_DATA_DIR:-./site-data}` — which
