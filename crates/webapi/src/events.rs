@@ -330,7 +330,7 @@ pub async fn options(state: &AppState) -> Result<Value, AppError> {
     let rows = sqlx::query(
         "SELECT map_game_id, friendly_name_msg_id, map_name, gameplay_type_value_id
            FROM map_game_info
-          WHERE is_pvp = 1 AND gameplay_type_value_id != ?
+          WHERE is_pvp = 1 AND gameplay_type_value_id != ? AND substr(COALESCE(map_name, ''), 1, 3) != 'CM_'
           ORDER BY gameplay_type_value_id, map_game_id",
     )
     .bind(EXCLUDED_GAMEPLAY_TYPE)

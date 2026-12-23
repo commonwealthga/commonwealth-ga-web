@@ -257,6 +257,20 @@ pub async fn add_version(
     tx.commit().await
 }
 
+/// File name, SHA-256 and base map of a finished version.
+pub async fn version_for_test(
+    pool: &SqlitePool,
+    id: i64,
+) -> sqlx::Result<Option<(String, String, String)>> {
+    sqlx::query_as(
+        "SELECT v.file_name, v.sha256, p.base_map FROM map_versions v
+           JOIN map_projects p ON p.id = v.project_id WHERE v.id = ? AND p.deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn version_file(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT file_name FROM map_versions WHERE id = ?")
         .bind(id)

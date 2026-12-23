@@ -42,6 +42,8 @@ export interface Project {
 	name: string;
 	map: string;
 	map_label: string | null;
+	/** The base map's own game class. */
+	game_mode: string | null;
 	created_at: number;
 	kit: { bytes: number; packages: number; package_bytes: number; route: boolean; unresolved: string[] } | null;
 	draft: { summary: string; skipped: string[]; uploaded_at: number; items: number; excluded: number } | null;
@@ -55,6 +57,7 @@ export interface OtherMap {
 	number: number;
 	name: string;
 	map: string;
+	game_mode: string | null;
 	by: string;
 	summary: string;
 	bytes: number;
@@ -62,11 +65,29 @@ export interface OtherMap {
 	created_at: number;
 }
 
+/** A private match on a custom map, on the game server. */
+export interface Playtest {
+	user_id: number;
+	mine: boolean;
+	player: string;
+	map_name: string;
+	instance_id: number;
+	state: 'installing' | 'starting' | 'ready' | 'failed' | 'ended';
+	error: string;
+	players: number;
+}
+
+export interface TestOptions {
+	modes: { id: string; label: string }[];
+	difficulties: { id: number; label: string }[];
+}
+
 export interface MapsState {
 	now: number;
 	worker_online: boolean;
 	projects: Project[];
 	others: OtherMap[];
+	tests: Playtest[];
 }
 
 export interface BaseMap {
@@ -128,6 +149,11 @@ export const fetchChanges = (id: number) =>
 	call<{ items: ChangeItem[]; excluded: string[] }>('GET', `projects/${id}/changes`);
 export const leaveOut = (id: number, excluded: string[]) => call('POST', `projects/${id}/changes`, { excluded });
 export const buildMap = (id: number) => call('POST', `projects/${id}/build`);
+export const fetchTestOptions = () => call<TestOptions>('GET', 'test-options');
+export const startTest = (version: number, game_mode: string, difficulty: number, task_force: number) =>
+	call('POST', `versions/${version}/test`, { game_mode, difficulty, task_force });
+export const joinTest = (instance: number, task_force: number) => call('POST', `tests/${instance}/join`, { task_force });
+export const stopTest = () => call('POST', 'tests/stop', {});
 export const cancelJob = (id: string) => call('POST', `jobs/${id}/cancel`);
 
 /** Upload with progress, which only XMLHttpRequest reports. */

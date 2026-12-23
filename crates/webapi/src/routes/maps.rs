@@ -452,6 +452,85 @@ pub async fn download_version(
     send_file(state.cfg.maps.version(&name), &name).await
 }
 
+#[derive(Deserialize)]
+pub struct TestRequest {
+    game_mode: String,
+    #[serde(default)]
+    difficulty: i64,
+    task_force: i64,
+}
+
+#[derive(Deserialize)]
+pub struct JoinRequest {
+    task_force: i64,
+}
+
+/// Pass a playtest request on to the game server, and its refusal back to the player.
+async fn playtest(state: &AppState, path: &str, body: Value) -> ApiResult<Response> {
+    let (status, answer) = crate::events::control(state, path, &body)
+        .await
+        .map_err(|_| AppError::Unavailable("the game server".to_string()))?;
+    if status == 200 {
+        return Ok(Json(json!({ "ok": true })).into_response());
+    }
+    Err(AppError::BadRequest(
+        answer["error"]
+            .as_str()
+            .unwrap_or("The game server refused this.")
+            .to_string(),
+    ))
+}
+
+pub async fn start_test(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(wanted): Json<TestRequest>,
+) -> ApiResult<Response> {
+    let who = writer(&state, &headers).await?;
+    let (file, sha256, base) = store::version_for_test(who.site, id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| AppError::NotFound("version".to_string()))?;
+    let body = json!({
+        "user_id": who.session.user_id, "map_name": file.trim_end_matches(".ut3"), "base_map": base, "sha256": sha256,
+        "game_mode": wanted.game_mode, "difficulty": wanted.difficulty.max(0), "task_force": wanted.task_force,
+    });
+    playtest(&state, "/map/test", body).await
+}
+
+pub async fn join_test(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(wanted): Json<JoinRequest>,
+) -> ApiResult<Response> {
+    let who = writer(&state, &headers).await?;
+    let body = json!({ "user_id": who.session.user_id, "instance_id": id, "task_force": wanted.task_force });
+    playtest(&state, "/map/join", body).await
+}
+
+pub async fn stop_test(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let who = writer(&state, &headers).await?;
+    playtest(
+        &state,
+        "/map/stop",
+        json!({ "user_id": who.session.user_id }),
+    )
+    .await
+}
+
+pub async fn test_options(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    caller(&state, &headers).await?;
+    Ok(Json(maps::test_options(&state).await.map_err(internal)?).into_response())
+}
+
 pub async fn stream(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

@@ -109,6 +109,8 @@ pub struct MapHub {
     pub changed: broadcast::Sender<i64>,
     /// Anything to follow? Saves asking the database four times a second.
     active: AtomicBool,
+    /// Playtests on the game server, everybody's, as it last reported them.
+    tests: Mutex<Vec<Value>>,
     online: AtomicBool,
 }
 
@@ -118,6 +120,7 @@ impl Default for MapHub {
             progress: Mutex::default(),
             changed: broadcast::channel(64).0,
             active: AtomicBool::new(true),
+            tests: Mutex::default(),
             online: AtomicBool::new(false),
         }
     }
@@ -357,6 +360,7 @@ pub fn spawn_follower(state: Arc<AppState>) {
         tracing::info!("map maker is off: WEB_MAP_INBOX and WEB_MAP_OUTBOX are not set");
         return;
     }
+    tokio::spawn(watch_tests(state.clone()));
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(POLL_EVERY).await;
@@ -366,6 +370,86 @@ pub fn spawn_follower(state: Arc<AppState>) {
             }
         }
     });
+}
+
+/// Keep the playtests current while somebody has the page open.
+async fn watch_tests(state: Arc<AppState>) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if state.maps.changed.receiver_count() == 0 {
+            continue;
+        }
+        let now = match crate::events::control(&state, "/map/tests", &json!({})).await {
+            Ok((200, body)) => body["tests"].as_array().cloned().unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let news = {
+            let mut tests = state.maps.tests.lock().expect("map tests lock");
+            let news = *tests != now;
+            *tests = now;
+            news
+        };
+        if news {
+            let _ = state.maps.changed.send(0);
+        }
+    }
+}
+
+/// "PVP- Breach Merc / PVP" as players would say it: "Breach".
+fn plain_modes(raw: &str) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for part in raw.split(" / ") {
+        let name = part
+            .trim_start_matches("PVP")
+            .trim_start_matches("PVE")
+            .trim_start_matches([' ', '-'])
+            .trim_end_matches(" Merc");
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(" / ")
+}
+
+/// The modes and difficulties a playtest can use, with the names players know.
+pub async fn test_options(state: &AppState) -> sqlx::Result<Value> {
+    let Some(live) = state.live_pool.as_ref() else {
+        return Err(sqlx::Error::PoolClosed);
+    };
+    // Several names share one game class (Breach is a kind of mission), so they are listed together.
+    let modes: Vec<(String, String)> = sqlx::query_as(
+        "SELECT game_class, GROUP_CONCAT(name, ' / ') FROM (
+             SELECT DISTINCT m.game_class, v.text_msg_translated AS name FROM map_game_info m
+               JOIN asm_data_set_valid_values v
+                 ON v.value_id = m.gameplay_type_value_id AND v.valid_value_group_id = 171
+              WHERE m.game_class NOT IN ('TgGame.TgGame_City', 'TgGame.TgGame_OpenWorldPVE')
+                AND COALESCE(v.text_msg_translated, '') <> '' ORDER BY 1, 2)
+          GROUP BY game_class ORDER BY 2",
+    )
+    .fetch_all(live)
+    .await?;
+    let difficulties: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT value_id, text_msg_translated FROM asm_data_set_valid_values
+          WHERE valid_value_group_id = 116 AND value_id IN (1028, 1029, 1030, 1259, 1471)
+          ORDER BY value_id",
+    )
+    .fetch_all(live)
+    .await?;
+    Ok(json!({
+        "modes": modes.iter().map(|(id, label)| json!({ "id": id, "label": plain_modes(label) })).collect::<Vec<_>>(),
+        "difficulties": difficulties.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
+    }))
+}
+
+async fn game_mode(state: &AppState, map: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT game_class FROM map_game_info WHERE map_name = ? COLLATE NOCASE LIMIT 1",
+    )
+    .bind(map)
+    .fetch_optional(state.live_pool.as_ref()?)
+    .await
+    .ok()
+    .flatten()
 }
 
 async fn label(state: &AppState, map: &str) -> Option<String> {
@@ -419,6 +503,7 @@ pub async fn snapshot(state: &AppState, user_id: i64) -> sqlx::Result<Value> {
     for project in &mut projects {
         let map = project["map"].as_str().unwrap_or("").to_string();
         project["map_label"] = json!(label(state, &map).await);
+        project["game_mode"] = json!(game_mode(state, &map).await);
         if let Some(id) = project["job"]["id"].as_str() {
             let all = state.maps.progress.lock().expect("map progress lock");
             if let Some(progress) = all.get(id) {
@@ -426,10 +511,24 @@ pub async fn snapshot(state: &AppState, user_id: i64) -> sqlx::Result<Value> {
             }
         }
     }
+    let mut others = store::others(site, user_id).await?;
+    for other in &mut others {
+        let map = other["map"].as_str().unwrap_or("").to_string();
+        other["game_mode"] = json!(game_mode(state, &map).await);
+    }
+    let mut tests = state.maps.tests.lock().expect("map tests lock").clone();
+    // Only the owner hears how a playtest ended.
+    tests.retain(|t| {
+        t["user_id"] == json!(user_id) || !matches!(t["state"].as_str(), Some("failed" | "ended"))
+    });
+    for test in &mut tests {
+        test["mine"] = json!(test["user_id"] == json!(user_id));
+    }
     Ok(json!({
         "now": now_unix(),
+        "tests": tests,
         "worker_online": worker_online(&state.cfg.maps),
         "projects": projects,
-        "others": store::others(site, user_id).await?,
+        "others": others,
     }))
 }

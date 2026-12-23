@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import Playtest from '$lib/components/maps/Playtest.svelte';
 	import Panel from '$lib/components/Panel.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 	import { createProject, fetchBases, megabytes, message, type BaseMap, type MapsState, type Project } from '$lib/maps';
@@ -43,6 +44,9 @@
 			busy = false;
 		}
 	}
+
+	/** Versions whose playtest box is open. */
+	let testing = $state<Record<number, boolean>>({});
 </script>
 
 <Seo title="Maps" description="Make your own Global Agenda maps." noindex />
@@ -122,6 +126,10 @@
 				<a class="border border-ember/60 bg-ember/10 px-4 py-2 text-sm text-ember hover:bg-ember/20" href="/api/maps/versions/{v.id}/download" download>
 					Download ({megabytes(v.bytes)})
 				</a>
+				<details class="basis-full" ontoggle={(e) => (testing[v.id] = e.currentTarget.open)}>
+					<summary class="cursor-pointer text-sm text-ember">Playtest</summary>
+					{#if testing[v.id]}<Playtest id={v.id} file={v.file_name} mode={v.game_mode} />{/if}
+				</details>
 			</div>
 		{/each}
 	</Panel>

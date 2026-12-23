@@ -28,6 +28,10 @@ const STRANGER: i64 = 3;
 
 impl Harness {
     async fn new() -> Self {
+        Self::with_game_server(None).await
+    }
+
+    async fn with_game_server(control: Option<String>) -> Self {
         let dir = TempDir::new().expect("temp dir");
         let at = |name: &str| dir.path().join(name);
         for d in ["in", "out"] {
@@ -70,8 +74,8 @@ impl Harness {
             regions_ttl: Duration::from_secs(3600),
             reports_ttl: Duration::from_secs(300),
             status_override: None,
-            control_api_url: None,
-            control_api_token: None,
+            control_api_token: control.as_ref().map(|_| "secret".to_string()),
+            control_api_url: control,
             db_export_token: None,
             maps: MapsConfig {
                 inbox: Some(at("in")),
@@ -422,5 +426,118 @@ async fn failures_and_cancelling() {
     assert_eq!(
         (&job["state"], &job["error"], &job["detail"]),
         (&json!("failed"), &json!("Sorry."), &json!(""))
+    );
+}
+
+/// A stand-in game server: accepts mode `Good`, refuses everything else, and notes what it was asked.
+async fn game_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let notes = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut raw = String::new();
+            while !raw.ends_with('}') {
+                let mut buf = [0_u8; 4096];
+                match socket.read(&mut buf).await {
+                    Ok(n) if n > 0 => raw.push_str(&String::from_utf8_lossy(&buf[..n])),
+                    _ => break,
+                }
+            }
+            let refused = raw.contains("/map/test ") && !raw.contains("Good");
+            let (head, body) = if refused {
+                ("409 Refused", r#"{"error":"Log in to the game first."}"#)
+            } else {
+                ("200 OK", r#"{"ok":true}"#)
+            };
+            notes.lock().expect("notes").push(raw);
+            let answer = format!(
+                "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    (url, seen)
+}
+
+#[tokio::test]
+async fn playtests_go_to_the_game_server() {
+    let (url, seen) = game_server().await;
+    let h = Harness::with_game_server(Some(url)).await;
+    std::fs::create_dir_all(h.at("out")).expect("out");
+    h.call(
+        ME,
+        "POST",
+        "projects",
+        r#"{"name": "Snow", "map": "Ravine_P"}"#,
+    )
+    .await;
+    sqlx::query("INSERT INTO map_projects (id, user_id, username, name, base_map, created_at) SELECT 77, 1, 'Someone', 'Ice', 'Ravine_P', 1")
+        .execute(&h.site).await.expect("project");
+    sqlx::query("INSERT INTO map_versions (id, project_id, number, file_name, changes, summary, bytes, sha256, created_at) VALUES (5, 77, 1, 'CM_Ice_v1.ut3', '', '', 3, 'abc', 1)")
+        .execute(&h.site).await.expect("version");
+
+    let good = r#"{"game_mode": "Good", "difficulty": 1030, "task_force": 2}"#;
+    // Any mapmaker may test any finished version; nobody else may.
+    assert_eq!(
+        h.call(FRIEND, "POST", "versions/5/test", good).await.0,
+        StatusCode::OK
+    );
+    let asked = seen.lock().expect("notes").last().cloned().expect("a call");
+    for part in [
+        "/map/test ",
+        "X-Admin-Token: secret",
+        r#""map_name":"CM_Ice_v1""#,
+        r#""base_map":"Ravine_P""#,
+        r#""sha256":"abc""#,
+        r#""user_id":2"#,
+        r#""difficulty":1030"#,
+        r#""task_force":2"#,
+    ] {
+        assert!(asked.contains(part), "{part} missing in {asked}");
+    }
+    let calls = seen.lock().expect("notes").len();
+    assert_eq!(
+        h.call(3, "POST", "versions/5/test", good).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.call(ME, "POST", "versions/99/test", good).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.send(ME, "POST", "tests/stop", "{}", "https://evil.test")
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(seen.lock().expect("notes").len(), calls);
+
+    // The game server's reason reaches the player.
+    let (status, body) = h
+        .call(
+            ME,
+            "POST",
+            "versions/5/test",
+            r#"{"game_mode": "Bad", "task_force": 1}"#,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "Log in to the game first.");
+
+    assert_eq!(
+        h.call(ME, "POST", "tests/9/join", r#"{"task_force": 1}"#)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.call(ME, "POST", "tests/stop", "{}").await.0,
+        StatusCode::OK
     );
 }

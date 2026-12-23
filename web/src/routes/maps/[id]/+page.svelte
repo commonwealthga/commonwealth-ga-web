@@ -3,6 +3,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import JobCard from '$lib/components/maps/JobCard.svelte';
+	import Playtest from '$lib/components/maps/Playtest.svelte';
 	import Panel from '$lib/components/Panel.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 	import {
@@ -25,6 +26,8 @@
 	/** `lastJob` is set once all bytes are sent: the bar stays until a newer job takes over. */
 	let sending = $state<{ name: string; sent: number; size: number; cancel: () => void; lastJob?: string } | null>(null);
 	let over = $state(false);
+	/** Versions whose playtest box is open. */
+	let testing = $state<Record<number, boolean>>({});
 	let items = $state<ChangeItem[]>([]);
 	let left = $state<string[]>([]);
 	const kept = $derived(items.filter((i) => !left.includes(i.id)).length);
@@ -324,6 +327,10 @@
 							</span>
 							<a class={i === 0 ? strong : button} href="/api/maps/versions/{v.id}/download" download>Download ({megabytes(v.bytes)})</a>
 						</div>
+						<details class="mt-2" ontoggle={(e) => (testing[v.id] = e.currentTarget.open)}>
+							<summary class="cursor-pointer text-sm text-ember">Playtest</summary>
+							{#if testing[v.id]}<Playtest id={v.id} file={v.file_name} mode={project.game_mode} />{/if}
+						</details>
 						<details class="mt-1 text-xs text-faint">
 							<summary class="cursor-pointer">Checksum</summary><code class="break-all">SHA-256 {v.sha256}</code>
 						</details>

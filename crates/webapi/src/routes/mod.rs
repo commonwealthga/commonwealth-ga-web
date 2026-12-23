@@ -147,6 +147,10 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/maps/projects/{id}/build", post(maps::build))
         .route("/maps/jobs/{id}/cancel", post(maps::cancel))
         .route("/maps/versions/{id}/download", get(maps::download_version))
+        .route("/maps/versions/{id}/test", post(maps::start_test))
+        .route("/maps/tests/{id}/join", post(maps::join_test))
+        .route("/maps/tests/stop", post(maps::stop_test))
+        .route("/maps/test-options", get(maps::test_options))
         // Unknown paths under the API prefix are a JSON 404 — they must never
         // fall through to the file server and answer a typo with index.html.
         .fallback(|| async { AppError::NotFound("endpoint".to_string()) })
