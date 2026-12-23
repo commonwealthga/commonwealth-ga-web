@@ -1,26 +1,8 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { currentUser, type SignedInUser } from '$lib/auth';
+	import type { SignedInUser } from '$lib/auth';
 
-	/**
-	 * Header account control. Re-checks on every navigation, so signing in or
-	 * out is reflected immediately rather than after a reload.
-	 */
-	let user = $state<SignedInUser | null>(null);
-
-	$effect(() => {
-		// Depending on the pathname is what makes this re-run on navigation.
-		const path = page.url.pathname;
-		void path;
-
-		let cancelled = false;
-		currentUser().then((signedIn) => {
-			if (!cancelled) user = signedIn;
-		});
-		return () => {
-			cancelled = true;
-		};
-	});
+	/** Header account control; the menu around it knows who is signed in. */
+	let { user }: { user: SignedInUser | null } = $props();
 </script>
 
 {#if user}

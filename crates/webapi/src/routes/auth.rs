@@ -31,6 +31,8 @@ pub struct LoginBody {
 struct PublicUser {
     id: i64,
     username: String,
+    /// Shows the map maker in the menu; the API checks the role itself.
+    mapmaker: bool,
 }
 
 /// `POST /api/auth/login`
@@ -100,13 +102,14 @@ pub async fn login(
         .map_err(|e| AppError::Internal(anyhow::Error::new(e)))?;
 
     state.limiter.clear(ip);
+    let mapmaker = crate::maps::is_mapmaker(Some(live), user_id).await;
 
     Ok((
         [(
             header::SET_COOKIE,
             auth::format_session_cookie(&token, is_https(&headers)),
         )],
-        Json(json!({ "user": PublicUser { id: user_id, username: stored_name } })),
+        Json(json!({ "user": PublicUser { id: user_id, username: stored_name, mapmaker } })),
     )
         .into_response())
 }
@@ -134,7 +137,11 @@ pub async fn me(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiRe
     match current_session(&state, &headers).await? {
         Some(session) => Ok(Json(json!({
             "authenticated": true,
-            "user": PublicUser { id: session.user_id, username: session.username },
+            "user": PublicUser {
+                id: session.user_id,
+                mapmaker: crate::maps::is_mapmaker(state.live_pool.as_ref(), session.user_id).await,
+                username: session.username,
+            },
         }))
         .into_response()),
         None => Ok(Json(json!({ "authenticated": false })).into_response()),

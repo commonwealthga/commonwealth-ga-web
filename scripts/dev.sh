@@ -140,9 +140,12 @@ fi
 token=""
 if [[ -f "$CONTROL_CONFIG" ]]; then
   token=$(python3 - "$CONTROL_CONFIG" <<'PY'
-import json, sys
+import json, re, sys
 try:
-    print(json.load(open(sys.argv[1])).get("admin_token", ""))
+    # The control server allows // comments and trailing commas.
+    text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*', lambda m: m[1] or "", open(sys.argv[1]).read())
+    text = re.sub(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])', lambda m: m[1] or "", text)
+    print(json.loads(text).get("admin_token", ""))
 except Exception:
     print("")
 PY
@@ -167,7 +170,20 @@ export WEB_BIND="$BIND:$PORT"
 export WEB_CONTROL_API_URL="${WEB_CONTROL_API_URL:-http://127.0.0.1:19020}"
 [[ -n "$token" ]] && export WEB_CONTROL_API_TOKEN="${WEB_CONTROL_API_TOKEN:-$token}"
 
+# The map maker: on when the server repo has a map worker configured. The worker
+# runs for as long as this script does.
+MAP_TOOLS="$SERVER_REPO/tools/udk-maps"
+MAP_CONFIG="${MAP_CONFIG:-$MAP_TOOLS/mapworker.json}"
+map_worker=0
+if [[ -f "$MAP_CONFIG" ]]; then
+  map_worker=1
+  map_path() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$MAP_CONFIG" "$1"; }
+  export WEB_MAP_INBOX="${WEB_MAP_INBOX:-$(map_path inbox)}" WEB_MAP_OUTBOX="${WEB_MAP_OUTBOX:-$(map_path outbox)}"
+  export WEB_MAPS_DIR="${WEB_MAPS_DIR:-$ROOT/site-data/maps}"
+fi
+
 echo "live db : $WEB_DB_LIVE"
+echo "maps    : $([[ $map_worker -eq 1 ]] && echo "worker with $MAP_CONFIG" || echo "off (no $MAP_CONFIG)")"
 echo "site db : $WEB_DB_SITE"
 echo "settings: $WEB_CONTROL_API_URL $([[ -n "${WEB_CONTROL_API_TOKEN:-}" ]] && echo '(token set)' || echo '(no token — read-only)')"
 echo "api     : http://$BIND:$PORT   (JSON only — this is not the website)"
@@ -192,35 +208,59 @@ fi
 
 # The dev server needs its dependencies once. `npm ci` rather than `install` so
 # the lockfile wins, exactly as CI and the image do it.
-if [[ ! -d "$ROOT/web/node_modules" ]]; then
+#
+# Vite needs Node 20.19 or newer. With an older one on this machine the site runs
+# in the same Node image that production uses.
+NODE_IMAGE="node:22-alpine"
+SITE_CONTAINER="commonwealth-site-dev.$SITE_PORT"
+node_ok=0
+if command -v node >/dev/null &&
+   node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 20 || (a === 20 && b >= 19) ? 0 : 1)'; then
+  node_ok=1
+else
+  echo "node    : $(node --version 2>/dev/null || echo none) is too old, using $NODE_IMAGE" >&2
+fi
+in_node() {
+  docker run --rm --init --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -e VITE_API_TARGET \
+    -v "$ROOT/web:/app" -w /app "$@"
+}
+if [[ ! -d "$ROOT/web/node_modules" && $node_ok -eq 0 ]]; then
+  in_node "$NODE_IMAGE" npm ci --no-audit --no-fund
+elif [[ ! -d "$ROOT/web/node_modules" ]]; then
   echo "installing frontend dependencies…" >&2
   (cd "$ROOT/web" && npm ci --no-audit --no-fund)
 fi
 
 api_pid=""
 site_pid=""
+worker_pid=""
 # Stop what we started, and nothing else. Vite is run directly rather than
 # through `npm run dev`: npm forks a shell that forks the server, and the pid we
 # hold would then be the one process that can die without the site dying.
 stop_children() {
   trap - INT TERM
-  for pid in "$site_pid" "$api_pid"; do
+  for pid in "$site_pid" "$api_pid" "$worker_pid"; do
     [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
   done
   for _ in $(seq 1 50); do
     alive=0
-    for pid in "$site_pid" "$api_pid"; do
+    for pid in "$site_pid" "$api_pid" "$worker_pid"; do
       [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && alive=1
     done
     [[ $alive -eq 0 ]] && break
     sleep 0.1
   done
-  for pid in "$site_pid" "$api_pid"; do
+  for pid in "$site_pid" "$api_pid" "$worker_pid"; do
     [[ -n "$pid" ]] && kill -9 "$pid" 2>/dev/null || true
   done
   rm -f "$PIDFILE"
 }
 trap 'stop_children' INT TERM
+
+if [[ $map_worker -eq 1 ]]; then
+  python3 "$MAP_TOOLS/map_worker.py" run "$MAP_CONFIG" &
+  worker_pid=$!
+fi
 
 "$ROOT/target/release/webapi" &
 api_pid=$!
@@ -235,13 +275,18 @@ done
 # The site. Hot reload for Svelte changes; /api goes to the process above.
 (
   cd "$ROOT/web"
-  VITE_API_TARGET="http://127.0.0.1:$PORT" \
-    exec node node_modules/vite/bin/vite.js dev --host "$BIND" --port "$SITE_PORT"
+  export VITE_API_TARGET="http://127.0.0.1:$PORT"
+  if [[ $node_ok -eq 0 ]]; then
+    exec docker run --rm --init --name "$SITE_CONTAINER" --network host --user "$(id -u):$(id -g)" \
+      -e HOME=/tmp -e VITE_API_TARGET -v "$ROOT/web:/app" -w /app "$NODE_IMAGE" \
+      node node_modules/vite/bin/vite.js dev --host "$BIND" --port "$SITE_PORT"
+  fi
+  exec node node_modules/vite/bin/vite.js dev --host "$BIND" --port "$SITE_PORT"
 ) &
 site_pid=$!
 
 # Whichever exits first ends the session: a half-running dev loop is worse than
 # none, because the half that is missing is not the one you are looking at.
-wait -n || true
+wait -n "$api_pid" "$site_pid" || true
 stop_children
 echo "stopped" >&2

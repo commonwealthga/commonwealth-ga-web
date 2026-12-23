@@ -115,6 +115,7 @@ async fn build(dir: &TempDir, control: Option<String>) -> (Router, String) {
         control_api_url: control,
         control_api_token: Some("test-token".to_string()),
         db_export_token: None,
+        maps: Default::default(),
         news_posting_mode: webapi::news::PostingMode::Open,
         site_url: "https://example.test".to_string(),
     };

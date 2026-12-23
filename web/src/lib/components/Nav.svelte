@@ -4,12 +4,26 @@
 	import HexMark from './HexMark.svelte';
 	import AccountLink from './AccountLink.svelte';
 	import StatusChip from './StatusChip.svelte';
+	import { currentUser, type SignedInUser } from '$lib/auth';
+
+	// Re-checked on every navigation, so signing in or out shows at once.
+	let user = $state<SignedInUser | null>(null);
+	$effect(() => {
+		void page.url.pathname;
+		let cancelled = false;
+		currentUser().then((signedIn) => {
+			if (!cancelled) user = signedIn;
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	// Plain names first: a visitor should not have to learn our vocabulary to
 	// find the download page.
-	const links = [
-		{ href: '/play', label: 'Get started' },
-		{ href: '/server', label: 'Server status' },
+	const links = $derived([
+		{ href: '/play', label: 'Play' },
+		{ href: '/server', label: 'Status' },
 		{ href: '/roadmap', label: 'Roadmap' },
 		{ href: '/community', label: 'Community' },
 		{ href: '/events', label: 'Events' },
@@ -20,8 +34,10 @@
 		// also links to the other.
 		{ href: '/guides', label: 'Guides' },
 		{ href: '/builds', label: 'Builds' },
+		// Only for accounts with the mapmaker role, for now.
+		...(user?.mapmaker ? [{ href: '/maps', label: 'Maps' }] : []),
 		{ href: '/news', label: 'News' }
-	];
+	]);
 
 	const active = (href: string) => page.url.pathname.startsWith(href);
 
@@ -72,7 +88,7 @@
 				href="https://discord.gg/CqACf4qArk"
 				class="label hidden px-2 py-1.5 text-dim transition-colors hover:text-ink lg:block" target="_blank" rel="noopener noreferrer">Discord</a
 			>
-			<AccountLink />
+			<AccountLink {user} />
 			<StatusChip />
 		</div>
 	</div>
@@ -142,7 +158,7 @@
 						<a
 							href={link.href}
 							aria-current={on ? 'page' : undefined}
-							class="relative flex items-baseline px-3 py-3 transition-colors sm:px-4"
+							class="relative flex items-baseline px-3 py-3 transition-colors xl:px-4"
 						>
 							<span
 								class="heading text-sm tracking-[0.14em] transition-colors {on

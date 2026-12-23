@@ -48,8 +48,8 @@
 
 			<nav class="flex flex-col gap-2">
 				<span class="label text-faint">Play</span>
-				<a class="text-sm text-dim transition-colors hover:text-ember" href="/play">Get started</a>
-				<a class="text-sm text-dim transition-colors hover:text-ember" href="/server">Server status</a>
+				<a class="text-sm text-dim transition-colors hover:text-ember" href="/play">Play</a>
+				<a class="text-sm text-dim transition-colors hover:text-ember" href="/server">Status</a>
 				<a class="text-sm text-dim transition-colors hover:text-ember" href="/missions">Missions</a>
 				<a class="text-sm text-dim transition-colors hover:text-ember" href="/events">Events</a>
 				<a class="text-sm text-dim transition-colors hover:text-ember" href="/roadmap">Roadmap</a>

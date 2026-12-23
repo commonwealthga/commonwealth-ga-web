@@ -11,6 +11,8 @@ import { deriveKeystream, toHex } from './crypto.mjs';
 export interface SignedInUser {
 	id: number;
 	username: string;
+	/** May use the map maker; decides what the menu shows, not what the API allows. */
+	mapmaker?: boolean;
 }
 
 export interface MyMatch {

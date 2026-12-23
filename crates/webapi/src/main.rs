@@ -9,7 +9,7 @@ use webapi::config::Config;
 use webapi::news;
 use webapi::snapshot::Snapshot;
 use webapi::status::StatusPayload;
-use webapi::{AppState, DEFAULT_ACTIVITY_DAYS, app, auth, db, guides};
+use webapi::{AppState, DEFAULT_ACTIVITY_DAYS, app, auth, db, guides, maps};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -67,6 +67,9 @@ async fn main() -> anyhow::Result<()> {
         if let Err(err) = guides::store::migrate(site).await {
             tracing::warn!(error = %err, "could not prepare the guides tables");
         }
+        if let Err(err) = maps::store::migrate(site).await {
+            tracing::warn!(error = %err, "could not prepare the map maker tables");
+        }
         // Re-encode anything stored under older encoder settings first, so the
         // tiles made below are built from the current bytes rather than from a
         // derivative that is about to be replaced. A no-op after the first start.
@@ -119,6 +122,7 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState::with_snapshot(cfg.clone(), live_pool, snapshot, site_pool);
     spawn_status_ticker(Arc::clone(&state));
+    maps::spawn_follower(Arc::clone(&state));
     warm_caches(Arc::clone(&state));
 
     let listener = TcpListener::bind(cfg.bind)

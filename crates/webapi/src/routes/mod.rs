@@ -31,6 +31,7 @@ async fn activity(State(state): State<Arc<AppState>>) -> Response {
 pub mod auth;
 pub mod guides;
 pub mod history;
+pub mod maps;
 pub mod matches;
 pub mod news;
 pub mod pages;
@@ -42,7 +43,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 
 use crate::AppState;
 use crate::error::AppError;
@@ -131,6 +132,21 @@ pub fn api() -> Router<Arc<AppState>> {
         .route("/events/{token}/{action}", post(events::action))
         .route("/me/event-prefs", get(events::prefs))
         .route("/me/events", get(events::mine))
+        // The map maker, for accounts with the `mapmaker` role.
+        .route("/maps/stream", get(maps::stream))
+        .route("/maps/bases", get(maps::bases))
+        .route("/maps/projects", post(maps::create))
+        .route("/maps/projects/{id}", delete(maps::delete))
+        .route("/maps/projects/{id}/prepare", post(maps::prepare))
+        .route("/maps/projects/{id}/download", get(maps::download_kit))
+        .route("/maps/projects/{id}/upload", post(maps::upload))
+        .route(
+            "/maps/projects/{id}/changes",
+            get(maps::review).post(maps::exclude),
+        )
+        .route("/maps/projects/{id}/build", post(maps::build))
+        .route("/maps/jobs/{id}/cancel", post(maps::cancel))
+        .route("/maps/versions/{id}/download", get(maps::download_version))
         // Unknown paths under the API prefix are a JSON 404 — they must never
         // fall through to the file server and answer a typo with index.html.
         .fallback(|| async { AppError::NotFound("endpoint".to_string()) })

@@ -64,6 +64,8 @@ pub struct Config {
     /// is the right default: the redacted database should not be public just
     /// because nobody configured a secret.
     pub db_export_token: Option<String>,
+    /// The map maker's folders; off unless both the inbox and outbox are set.
+    pub maps: crate::maps::MapsConfig,
 }
 
 impl Config {
@@ -108,6 +110,11 @@ impl Config {
             control_api_url: env_opt("WEB_CONTROL_API_URL"),
             control_api_token: env_opt("WEB_CONTROL_API_TOKEN"),
             db_export_token: env_opt("WEB_DB_EXPORT_TOKEN"),
+            maps: crate::maps::MapsConfig {
+                inbox: env_path("WEB_MAP_INBOX"),
+                outbox: env_path("WEB_MAP_OUTBOX"),
+                dir: env_path("WEB_MAPS_DIR").unwrap_or_else(|| PathBuf::from("site-data/maps")),
+            },
             site_url: env("WEB_SITE_URL", "https://commonwealth.ydns.eu")
                 .trim_end_matches('/')
                 .to_string(),

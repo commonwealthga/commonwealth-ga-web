@@ -200,6 +200,7 @@ impl Harness {
             control_api_url: None,
             control_api_token: None,
             db_export_token: None,
+            maps: Default::default(),
             news_posting_mode: webapi::news::PostingMode::Open,
             site_url: "https://example.test".to_string(),
         };
@@ -446,6 +447,7 @@ async fn online_history_returns_parallel_arrays() {
         control_api_url: None,
         control_api_token: None,
         db_export_token: None,
+        maps: Default::default(),
         news_posting_mode: webapi::news::PostingMode::Open,
         site_url: "https://example.test".to_string(),
     };
@@ -516,6 +518,7 @@ async fn activity_window_zero_returns_everything() {
         control_api_url: None,
         control_api_token: None,
         db_export_token: None,
+        maps: Default::default(),
         news_posting_mode: webapi::news::PostingMode::Open,
         site_url: "https://example.test".to_string(),
     };

@@ -15,6 +15,7 @@ pub mod export;
 pub mod files;
 pub mod guides;
 pub mod history;
+pub mod maps;
 pub mod match_detail;
 pub mod matches;
 pub mod mmr;
@@ -87,6 +88,8 @@ pub struct AppState {
     pub shutdown: broadcast::Sender<()>,
     /// Shared pollers behind the community-event streams.
     pub events_hub: events::EventHub,
+    /// Live progress of the map maker's jobs.
+    pub maps: maps::MapHub,
 }
 
 impl AppState {
@@ -176,6 +179,7 @@ impl AppState {
             events,
             shutdown,
             events_hub: events::EventHub::default(),
+            maps: maps::MapHub::default(),
         })
     }
 }

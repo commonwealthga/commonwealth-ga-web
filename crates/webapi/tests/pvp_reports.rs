@@ -527,6 +527,7 @@ impl Harness {
             control_api_url: None,
             control_api_token: None,
             db_export_token: None,
+            maps: Default::default(),
             news_posting_mode: webapi::news::PostingMode::Open,
             site_url: "https://example.test".to_string(),
         }
